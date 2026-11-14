@@ -1,7 +1,7 @@
 # Requirement checklist (Chief Mate F2 viva app)
 
 Live site: https://chief-mate-viva.vercel.app (passcode in `.env.local`, line APP_PASSCODE)
-Last updated: 14 Nov 2026.
+Last updated: 14 Nov 2026 (second round: your 7 change requests).
 
 Status words: **Tested** = actually run and checked. **Built, not tested** = code written, not run end to end. **Blocked** = cannot be done, reason given.
 "Synthetic mic" = the test fed computer-generated speech into the browser instead of a real microphone. No real human microphone was used in any test.
@@ -96,3 +96,14 @@ Google Search grounding (the free-tier version, built into Gemini) is **refused 
 - Your study files do not define basics such as stowage factor, and have no IMSBC, ISGOTT, IMDG, SOLAS or MARPOL text. Without a search service, many questions will be "could not be assessed reliably".
 - In the transcript, a long answer that gets interrupted can appear after the examiner's cut-in line.
 - A real microphone, speakers and background noise have not been tested.
+
+## Second round: your change requests
+| ID | Request | Status |
+|---|---|---|
+| R-70 | Web search always on, with Tavily, Exa, TinyFish and Serper/SerpAPI as backups | Built: chain is Google grounding, Tavily, Exa, TinyFish, Serper, SerpAPI, each skipped if it has no key. **Not tested with real results: none of the four keys has been provided yet**, so search is currently unavailable. Request formats follow each service's documentation (checked for TinyFish only) |
+| R-71 | Examiner sounds like an Indian man | Built: Indian-English persona and accent setting accepted by Gemini Live, voice chosen on the /voices page. **Accent not judged** (I cannot listen): 8 voices to choose from by ear. Default Charon until you choose |
+| R-72 | Examiner becomes openly rude after rambling, wrong or partly right answers, about every second time | **Tested** (headless, text answers): the examiner called the random tone check after each weak answer and was rude about half the time ("That is not an answer. Let us move on."). Chance is set in data/config.mjs. Limits agreed with you: no swearing, no remarks about you personally, no hints |
+| R-73 | Deploy through a GitHub repository | **Done**: private repo `yashvigadawork-prog/chief-mate-viva`, code pushed, Vercel project linked to it. First push-triggered deploy being checked |
+| R-74 | Extract ALL information in the folder | Done as far as possible: PDFs by text, 550 picture pages and the scanned 303-page oil tanker file by OCR, 2 new gas and chemical tanker courses added, question photos by hand. 83 pages have nothing readable (pictures). See QUESTIONS_FOR_YASHVI.md |
+| R-75 | Candidate-written answers kept as unverified hints only | Built (32 questions have them; passed to the examiner marked unverified; never used for scoring). The earlier parser had dropped about 330 real questions written with dashes; fixed |
+| R-76 | List of things the app could not read or sort | Written: QUESTIONS_FOR_YASHVI.md and data/untagged-questions.txt |
