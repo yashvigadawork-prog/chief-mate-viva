@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Anchor, BarChart3, ClipboardList, Compass as CompassIcon, Users } from 'lucide-react';
+import { Anchor, BarChart3, ClipboardList, Compass as CompassIcon, Ship, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const ITEMS = [
@@ -10,6 +10,7 @@ const ITEMS = [
   { href: '/dashboard', label: 'Progress', icon: BarChart3 },
   { href: '/sessions', label: 'Sessions', icon: ClipboardList },
   { href: '/coverage', label: 'Coverage', icon: Anchor },
+  { href: '/voyage', label: 'VOYAGE', icon: Ship },
 ];
 
 export function Nav({ variant }: { variant: 'rail' | 'tabs' }) {
@@ -27,7 +28,7 @@ export function Nav({ variant }: { variant: 'rail' | 'tabs' }) {
       </nav>
     );
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
       {ITEMS.map(({ href, label, icon: Icon }) => (
         <Link key={href} href={href} aria-current={active(href) ? 'page' : undefined}
           className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] text-sidebar-foreground/70', active(href) && 'text-white')}>

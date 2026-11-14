@@ -10,7 +10,8 @@
     "db:setup": "node scripts/setup-db.mjs",
     "db:material": "node scripts/load-material.mjs",
     "db:questions": "node scripts/parse-questions.mjs && node scripts/load-questions.mjs",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "voyage:setup": "node scripts/voyage-setup.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

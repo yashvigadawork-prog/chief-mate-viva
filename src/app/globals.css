@@ -95,3 +95,14 @@
 .chart-paper { background-image: linear-gradient(rgba(19,81,138,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(19,81,138,.045) 1px, transparent 1px); background-size: 32px 32px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 @keyframes breathe { 0%,100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.045); opacity: 1; } }
+
+/* ---------- VOYAGE: a separate, bright identity (not the exam room, not the exam dashboard) ---------- */
+.voyage { --background:#f4fbff; --foreground:#0b3a5b; --card:#ffffff; --card-foreground:#0b3a5b; --muted:#e6f4fa; --muted-foreground:#4c7a94; --border:#cfe8f3; --input:#cfe8f3; --primary:#0b3a5b; --primary-foreground:#fff; --accent:#dff3fb; --accent-foreground:#0b3a5b; --ring:#0fb5ae;
+  background: radial-gradient(1200px 500px at 10% -10%, #d9f4ff 0%, transparent 60%), radial-gradient(900px 400px at 100% 0%, #fff0dc 0%, transparent 55%), #f4fbff; color:#0b3a5b; }
+.voyage h1,.voyage h2,.voyage h3 { font-family: var(--font-inter), system-ui, sans-serif; font-weight: 800; letter-spacing: -0.02em; }
+.voyage .v-card { background:#fff; border:1px solid #cfe8f3; border-radius:1.5rem; box-shadow: 0 8px 30px -14px rgba(11,58,91,.25); }
+.voyage .v-btn { display:inline-flex; align-items:center; gap:.4rem; border-radius:9999px; padding:.55rem 1.1rem; font-weight:700; background:#0b3a5b; color:#fff; transition: transform .15s, background .15s; }
+.voyage .v-btn:hover { background:#0e4d78; transform: translateY(-1px); } .voyage .v-btn:disabled { opacity:.55; transform:none; }
+.voyage .v-btn.coral { background:#ff6b4a; } .voyage .v-btn.coral:hover { background:#f2573a; } .voyage .v-btn.ghost { background:#fff; color:#0b3a5b; border:1px solid #cfe8f3; } .voyage .v-btn.ghost:hover { background:#eaf7fd; }
+.voyage input,.voyage select,.voyage textarea { border:1px solid #cfe8f3; border-radius:.9rem; background:#fff; padding:.55rem .8rem; width:100%; } .voyage input:focus,.voyage select:focus,.voyage textarea:focus { outline:2px solid #0fb5ae; outline-offset:1px; }
+@keyframes bob { 0%,100% { transform: translateY(0) rotate(-2deg);} 50% { transform: translateY(-5px) rotate(2deg);} } .voyage .bob { animation: bob 3.2s ease-in-out infinite; }

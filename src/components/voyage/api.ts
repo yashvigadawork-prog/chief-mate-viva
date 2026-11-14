@@ -1,0 +1,5 @@
+export const vget = async (p: string) => { const r = await fetch(`/api/voyage/${p}`); return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }; };
+export const vpost = async (p: string, body: unknown) => { const r = await fetch(`/api/voyage/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }; };
+export const STATUS_COLOR: Record<string, string> = { New: '#9bb7c8', Contacted: '#29b6f6', 'Follow-up 1': '#ffb300', 'Follow-up 2': '#fb8c00', 'Quarterly re-touch': '#8e6bd9', Replied: '#26c281', Interview: '#ff6b4a', Placed: '#f5b800', Declined: '#b0bec5' };
+export const RANK: Record<string, number> = { New: 0, Declined: 0, Contacted: 1, 'Follow-up 1': 2, 'Follow-up 2': 3, 'Quarterly re-touch': 4, Replied: 5, Interview: 6, Placed: 7 };
+export const ago = (d?: string | null) => { if (!d) return '–'; const s = (Date.now() - new Date(d).getTime()) / 1000; return s < 3600 ? `${Math.max(1, Math.floor(s / 60))} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
