@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# private study material text (kept on this computer only)
+/materials/
+!.env.example

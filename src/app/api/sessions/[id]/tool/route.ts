@@ -1,0 +1,62 @@
+import { NextResponse } from 'next/server';
+import { q } from '@/lib/db';
+import { retrieve } from '@/lib/material';
+import { webSearch } from '@/lib/websearch';
+
+export const maxDuration = 30;
+
+// Runs the examiner's function calls. The one-nudge rule lives HERE (a database counter),
+// not in the prompt, so the model cannot talk its way past it.
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { name, args = {} } = await req.json();
+  const [s] = await q<any>(`SELECT * FROM sessions WHERE id=$1`, [id]);
+  if (!s || s.status !== 'in_progress') return NextResponse.json({ error: 'Session is not open' }, { status: 409 });
+
+  if (name === 'start_question') {
+    const [sq] = await q<any>(`SELECT sq.*, qu.text, qu.kind, qu.source_ref, qu.notes, t.title AS topic_title, t.items FROM session_questions sq
+      JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code WHERE sq.session_id=$1 AND sq.ord=$2`, [id, Number(args.index)]);
+    if (!sq) return NextResponse.json({ done: true, note: 'No more main questions. Close the exam and call end_exam.' });
+    await q(`UPDATE session_questions SET status='asked' WHERE id=$1`, [sq.id]);
+    const note = sq.material_quality === 'strong' ? 'Material covers this well.'
+      : sq.material_quality === 'weak' ? 'Material only partly covers this. For any point the excerpts do not cover, call web_search before judging.'
+      : 'The uploaded material does NOT cover this. Call web_search for the facts before judging any answer.';
+    return NextResponse.json({
+      ord: sq.ord, question: sq.text, question_origin: sq.kind === 'supplied' ? 'real surveyor/captain question' : 'built from the syllabus',
+      topic: `${sq.topic_code} ${sq.topic_title}`, syllabus_items: sq.items, is_repeat: sq.is_repeat,
+      material_quality: sq.material_quality, note,
+      unverified_recollections: (sq.notes as string[]).slice(0, 5),
+      excerpts: (sq.material as any[]).map(e => ({ id: e.id, source: `${e.doc} ${e.pages}`, text: e.text })),
+    });
+  }
+  if (name === 'lookup_material') {
+    const r = await retrieve(String(args.query ?? ''), 3);
+    const [cur] = await q<any>(`SELECT id, material FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1`, [id]);
+    if (cur && r.excerpts.length) {
+      const have = new Set((cur.material as any[]).map(e => e.id));
+      const add = r.excerpts.filter(e => !have.has(e.id));
+      if (add.length) await q(`UPDATE session_questions SET material = material || $2::jsonb WHERE id=$1`, [cur.id, JSON.stringify(add)]);
+    }
+    return NextResponse.json({ quality: r.quality, excerpts: r.excerpts.map(e => ({ id: e.id, source: `${e.doc} ${e.pages}`, text: e.text })),
+      note: r.quality === 'strong' ? '' : 'Thin match. Do not judge points this does not cover without a web_search.' });
+  }
+  if (name === 'web_search') {
+    const query = String(args.query ?? '').slice(0, 400);
+    const [cur] = await q<any>(`SELECT id FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1`, [id]);
+    const r = await webSearch(query);
+    await q(`INSERT INTO search_log(session_id,session_question_id,query,reason,affected_assessment,sources,origin,provider,result) VALUES ($1,$2,$3,$4,$5,$6,'live',$7,$8)`,
+      [id, cur?.id ?? null, query, (String(args.reason ?? 'Study material did not cover this').slice(0, 250) + ' [' + (r?.tried ?? ['no service available']).join('; ') + ']'), r ? true : false, JSON.stringify(r?.sources ?? []), r?.provider ?? 'none', r?.text ?? null]);
+    if (!r) return NextResponse.json({ available: false, note: 'No web search is available right now. Do NOT judge or assert anything this point needs. Move on to a different point.' });
+    return NextResponse.json({ available: true, from: 'WEB (not the candidate\'s study material)', answer: r.text, sources: r.sources.map(s => s.title || s.uri).slice(0, 4) });
+  }
+  if (name === 'tone_check') {
+    const cfg = (await q<any>(`SELECT value FROM app_config WHERE key='tone'`))[0]?.value ?? { rudeChance: 0.5 };
+    const rude = Math.random() < cfg.rudeChance;
+    return NextResponse.json({ rude, note: rude ? 'Be openly rude and cutting in this reply (about the answer only). No swearing, no personal remarks, no hints.' : 'Stay strict and flat this time. Do not be warm.' });
+  }
+  if (name === 'request_nudge') {
+    const r = await q(`UPDATE sessions SET nudge_used = nudge_used + 1 WHERE id=$1 AND nudge_used < nudge_limit RETURNING nudge_used`, [id]);
+    return NextResponse.json({ granted: r.length > 0, note: r.length ? 'Granted. This was your only nudge for the whole exam.' : 'Denied. No nudge left. Do not hint; move on.' });
+  }
+  return NextResponse.json({ error: 'Unknown function' }, { status: 400 });
+}

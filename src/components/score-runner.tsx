@@ -1,0 +1,36 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Compass } from '@/components/maritime';
+import { Button } from '@/components/ui/button';
+
+// Marks the session on the server, then reloads the report. Safe to retry.
+export function ScoreRunner({ id, error }: { id: string; error?: string }) {
+  const router = useRouter(); const started = useRef(false);
+  const [err, setErr] = useState(error ?? '');
+  const run = async () => {
+    setErr('');
+    try {
+      for (let i = 0; i < 40; i++) {
+        const j = await (await fetch(`/api/sessions/${id}/score`, { method: 'POST' })).json();
+        if (j.state === 'done') return router.refresh();
+        if (j.state === 'failed') return setErr(j.error ?? 'Marking failed');
+        await new Promise(r => setTimeout(r, 4000)); // another request is already marking
+      }
+      setErr('Marking is taking too long. Try again.');
+    } catch (e: any) { setErr(String(e?.message ?? e)); }
+  };
+  useEffect(() => { if (!started.current && !error) { started.current = true; run(); } }, []); // eslint-disable-line
+  return (
+    <div className="grid place-items-center py-24 text-center">
+      <Compass className="size-14 text-deep" spin />
+      {err ? (
+        <>
+          <p className="mt-6 max-w-md text-sm text-destructive" role="alert">{err}</p>
+          <p className="mt-2 text-sm text-muted-foreground">Your transcript is saved. Nothing was lost.</p>
+          <Button className="mt-4 bg-navy" onClick={() => { started.current = true; run(); }}>Try marking again</Button>
+        </>
+      ) : <><p className="mt-6 font-serif text-xl text-navy">Marking your session…</p><p className="mt-1 text-sm text-muted-foreground">This usually takes under a minute.</p></>}
+    </div>
+  );
+}

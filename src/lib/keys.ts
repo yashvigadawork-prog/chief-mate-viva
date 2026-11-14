@@ -1,0 +1,21 @@
+import { GoogleGenAI } from '@google/genai';
+
+// Key 1 -> key 2 -> key 3. Falls through on rate limits, temporary errors and bad keys.
+// Note: keys from the SAME Google project share one quota, so a rate limit on key 1 will
+// usually hit key 2 and 3 as well. The chain helps with bad keys and one-off failures.
+export const apiKeys = () =>
+  [process.env.GEMINI_API_KEY_1, process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY_3].filter(Boolean) as string[];
+
+export async function withKeys<T>(fn: (ai: GoogleGenAI, keyNo: number) => Promise<T>, startAt = 0): Promise<T> {
+  const keys = apiKeys();
+  if (!keys.length) throw new Error('No Gemini API key is set (GEMINI_API_KEY_1..3).');
+  const errors: string[] = [];
+  for (let i = startAt; i < keys.length; i++) {
+    try { return await fn(new GoogleGenAI({ apiKey: keys[i], httpOptions: { apiVersion: 'v1beta' } }), i); }
+    catch (e: any) { errors.push(`key ${i + 1}: ${String(e?.message ?? e).slice(0, 160)}`); }
+  }
+  throw new Error('All Gemini keys failed. ' + errors.join(' | '));
+}
+
+export const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
+export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash';

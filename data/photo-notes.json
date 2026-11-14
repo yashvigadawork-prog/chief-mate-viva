@@ -1,0 +1,29 @@
+{
+  "photos-batch1": {
+    "When will Master make": "(when he suspects that there is a damage to cargo on account of heavy weather or any other condition)",
+    "For which cargoes the following are important": "(SPOT CHK) for determining moisture content",
+    "IMDG - is the Segregation Table": "(3m horizontal separation projected vertically)",
+    "Angle of repose n its effects": "Angle of repose means the maximum slope angle of non-cohesive (i.e. free-flowing) granular material. It is measured as the angle between a horizontal plane and the cone slope of such material",
+    "IMSBC code brief description": "( go through all section of imsbc supp 4, 7 he will ask any thing suddenly )",
+    "what is alternate hold loading": "( SOLAS chapter 12 reg 14 )",
+    "What is BLU manual": "(its supplement to imsbc code ) The BLU Code applies to the loading and unloading of solid bulk cargoes, to or from bulk carriers of more than 500 gross tonnage.",
+    "At what pressure you will test the COW line": "Chp 11.5",
+    "Cow precaution": "O2 % not to exceed 8% this check to be done at least at 2 levels -1mtr below dk and at middle of the total tank ullage. The IG pressure should be positive at all times to ensure no ingress of air into tank. Any of this condition not satisfied then the operation to be stopped."
+  },
+  "photos-batch2": {
+    "What is VECS": "(vapour emission control system, it uses gas diffusion principle for monitoring O2 content)",
+    "Can cargo operation be resumed": "On crude oil tanker we cannot resume. He then asked why. I answered due to flash point being less than 60 deg, static hazard, pyrophoric iron sulphide hazards.",
+    "Why there is no pyrophoric problem": "due to tank coatings in product tankers.",
+    "Permit to work system": "As Low As Reasonably Practicable - ALARP."
+  },
+  "photos-batch3": {
+    "If oil tanker have ODMCS": "Re-wash and other categories discharges as per PA manual.",
+    "What can be done if high gas temp alarms": "check scrubber water level and water temp....?",
+    "If sensitive chemical cargo": "N2 generator",
+    "Both bulk carrier and crude oil tanker": "he does not wants the formula.",
+    "How is DOC issued": "fire fighting arrangement and the structural part ?",
+    "Carriage of explosive in passenger ship": "10kg and 50kg stuffs in details ?",
+    "Before LNG ships did not have": "(critical temp of lng)",
+    "Chemical carrier how to determine": "(IBC code)"
+  }
+}

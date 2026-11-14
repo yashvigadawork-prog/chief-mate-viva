@@ -1,0 +1,37 @@
+// Keyword rules that tag a supplied question with a syllabus topic. First match wins.
+// A question no rule matches is stored UNTAGGED (topic_code NULL) and shown as a coverage gap;
+// it is never given a guessed topic. Edit/add rules here, then run `npm run db:questions`.
+export const RULES = [
+  [/cat(egory)? ?[xyz]\b|effluent/i, '14.2.5'],
+  [/\bmsds\b|\bsds\b|mercaptan|caustic soda/i, '14.2.4'],
+  [/gas change|propane|butane/i, '14.2.6/14.2.7'],
+  [/\bvoc\b|vapou?r (loss|emission|return)|nap?htha/i, '14.2.3'],
+  [/class ?7|radioactive|spillage schedule|fire schedule/i, '14.1.1'],
+  [/liquif|dynamic separation|lime ?wash/i, '14.1.2'],
+  [/lifting wire|condemn|stealer plate/i, '12.2.2'],
+  [/angle of loll|gz curve|permeability/i, '14.5'],
+  [/grain|\bdoa\b|shifting board|\bvhm\b|volumetric heel|document of authori/i, '14.1.3'],
+  [/fumigat|phosphine|pest control/i, '14.3'],
+  [/\blng\b|\blpg\b|\bigc\b|gas carrier|gas tanker|marvs|re-?liquef|boil.?off|type [abc] tank|membrane|deepwell|mollier|sigtto|define gas|primary barrier|reliquef|critical temp/i, '14.2.6/14.2.7'],
+  [/(annex.?(ii|2)\b.*(discharge|criteria|wash))|(chemical.*tank (clean|wash))|pre.?wash/i, '14.2.5'],
+  [/chemical|\bibc\b|\bbch\b|\bp ?& ?a manual|\bpa manual|annex.?(ii|2)\b|categor(y|ies) [xyz]|padding|odmcs|polymeri[sz]|tank coating|\bvecs\b/i, '14.2.4'],
+  [/isgott|ship.?shore|ship to shore/i, '14.2.2'],
+  [/\bcow\b|crude oil wash|\big\b|inert gas|inerting|purging|gas free|pv (valve|breaker)|\bhvv\b|mast riser|pump ?room|\bslop\b|segregated ballast|clean ballast|dirty ballast|\borb\b|oil record|\biopp\b|sopep|marpol annex ?(i|1)\b|framo|static|pyrophoric|flash point|man entry|enclosed space|deck seal|explosimeter|tank ?scope|draeger|o2 analy|oxygen analy|venting|cargo line|sea chest|crude|naphtha|gasoline|petrol|tanker|cargo tank|load(ing)? rate|loading .*grades|\bodme?\b/i, '14.2.3'],
+  [/pour point|reid|spiked|sour crude|flammability|flammable limit|\btlv\b|ring main|eductor|cargo pump|performance curve/i, '14.2.1'],
+  [/\bastm\b|wedge|ullage|\bwrf\b|\bvcf\b|\bobq\b|density at 15|tanker calculation/i, '14.4.2'],
+  [/draft survey|draught survey|arrival draft|displacement|\bdwt\b|deadweight|max(imum)? cargo|constant\b/i, '14.4.1'],
+  [/imdg|dangerous (goods|cargo)|\bdg\b|segregation|\bems\b|mfag|explosive|class [1-9]\b|magazine|limited (and expected )?quantit|shipper'?s? declaration|polymeri|marine pollutant|stowage categor/i, '14.1.1'],
+  [/imsbc|angle of repose|\baor\b|\btml\b|\bfmp\b|flow moisture|moisture|bulk carrier|bulk cargo|solid bulk|\bcoal\b|iron ore|\bdri\b|\bhbi\b|bauxite|\burea\b|sulphur|concentrate|nickel|liquef|block loading|alternate hold|\bblu\b|solas chapter 12|solas ch(apter|\.)? ?xii|high density|low density|load density|stowage factor|wet shift|dry shift|wet base|cargo hold entry|aframax|cape ?siz/i, '14.1.2'],
+  [/timber|\bwna\b|lumber|\blog\b cargo/i, '12.1.1'],
+  [/heavy lift|hvy lift|heavy cargo/i, '12.1.2'],
+  [/mate'?s? r(e)?c(ei)?pt|bill of lading|\bb\/?l\b|\bbol\b|charter ?part|note of protest|multimodal|boat note|\btally|notary|cargo shortage|cargo manifest|through b|open bill|general average|letter of indemnity|\bloi\b/i, '12.1.3'],
+  [/reefer container|reefer socket|reefer manifest|refrigerated container|\bvgm\b|container|\bcsc\b|bay plan|stack weight|anti.?heel|torsion/i, '12.1.5'],
+  [/\bcss\b|\bcsm\b|cargo securing|lashing|crushing|chafing|sweat|broken stowage|cargo plan|hold preparation|steel coil|rolled steel|log ?book/i, '12.1.4'],
+  [/car carrier|ro-?ro|vehicle|ramp|car deck|reefer|refrigerat|brine|chilled|frozen|banana/i, '12.1.6'],
+  [/chain register|competent person|dock (safety|worker)|stevedore|lifting appliance|loose gear|crane|derrick|cargo gear|proof load|\bswl\b|annealing|wire rope|sling|shackle|guard/i, '12.2.1'],
+  [/hatch cover|hatch pontoon|cleat|compression bar|gasket|drain|hatch/i, '12.2.3'],
+  [/port watch|deck watch|standing order|night order/i, '12.3.1'],
+  [/corrosion|fatigue|bulkhead|stool\b|cracks?\b/i, '13.2'],
+  [/loadicator|trim diagram|bending moment|shear(ing)? force|stability|\bgm\b|\bfsc\b|free surface|trim|stress|\badb\b/i, '14.5'],
+];
+export const tag = (text) => { for (const [re, code] of RULES) if (re.test(text)) return code; return null; };

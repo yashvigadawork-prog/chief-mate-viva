@@ -1,0 +1,183 @@
+'use client';
+import { GoogleGenAI, Modality } from '@google/genai';
+
+export type Speaker = 'examiner' | 'candidate';
+export type Line = { seq: number; role: Speaker; text: string; kind?: string; ord: number };
+export type Handlers = {
+  onSpeaker: (s: Speaker) => void;
+  onLines: (lines: Line[]) => void;           // full transcript so far
+  onTopic: (topic: string, ord: number) => void;
+  onStatus: (s: string) => void;
+  onEnd: (why: 'finished' | 'time' | 'stopped') => void;
+  onError: (msg: string) => void;
+  analysers: (mic: AnalyserNode, out: AnalyserNode) => void;
+};
+
+const b64 = (buf: ArrayBuffer) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s: string) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const post = (url: string, body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+
+const INTERRUPT_AFTER_S = 75;  // examiner cuts in after this much continuous candidate speech
+const SPEECH_RMS = 0.015;
+
+export class LiveExam {
+  private session: any; private handle: string | null = null; private skip = 0;
+  private micCtx!: AudioContext; private outCtx!: AudioContext; private stream!: MediaStream;
+  private outGain!: GainNode; private nextAt = 0; private playing: AudioBufferSourceNode[] = [];
+  private lines: Line[] = []; private seq = 0; private unsent: Line[] = []; private cur: Line | null = null;
+  private ord = 0; private pendingKind: string | null = null; private stopped = false; private reconnects = 0;
+  private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
+  private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+
+  constructor(private sessionId: string, private durationMin: number, private h: Handlers) {}
+
+  async start() {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    this.micCtx = new AudioContext(); this.outCtx = new AudioContext({ sampleRate: 24000 });
+    await this.micCtx.audioWorklet.addModule('/worklets/pcm-capture.js');
+    const src = this.micCtx.createMediaStreamSource(this.stream);
+    const micAn = this.micCtx.createAnalyser(); micAn.fftSize = 1024; src.connect(micAn);
+    const node = new AudioWorkletNode(this.micCtx, 'pcm-capture'); src.connect(node);
+    this.outGain = this.outCtx.createGain(); const outAn = this.outCtx.createAnalyser(); outAn.fftSize = 1024;
+    this.outGain.connect(outAn); outAn.connect(this.outCtx.destination);
+    this.h.analysers(micAn, outAn);
+    node.port.onmessage = e => {
+      this.trackSpeech(new Int16Array(e.data));
+      if (this.session && !this.micMuted) { try { this.session.sendRealtimeInput({ audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } }); } catch {} }
+    };
+    this.timers.push(setInterval(() => this.tick(), 500), setInterval(() => this.flushToServer(), 4000));
+    window.addEventListener('pagehide', this.beacon);
+    await this.connect();
+  }
+
+  // ---------- connection (with recovery) ----------
+  private async connect(): Promise<void> {
+    this.h.onStatus(this.reconnects ? 'Reconnecting…' : 'Connecting…');
+    let tok: any;
+    for (let a = 0; a < 3; a++) {
+      const r = await fetch(`/api/sessions/${this.sessionId}/token?skip=${this.skip}`);
+      tok = await r.json();
+      if (r.ok) break;
+      if (a === 2) return this.fail(tok.error ?? 'Could not get a voice token');
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    const ai = new GoogleGenAI({ apiKey: tok.token, httpOptions: { apiVersion: 'v1beta' } });
+    try {
+      this.session = await ai.live.connect({
+        model: tok.model,
+        config: { responseModalities: [Modality.AUDIO], sessionResumption: this.handle ? { handle: this.handle } : {} } as any,
+        callbacks: {
+          onopen: () => { this.h.onStatus('Live'); },
+          onmessage: (m: any) => this.onMessage(m),
+          onerror: (e: any) => this.onDrop(String(e?.message ?? 'connection error')),
+          onclose: (e: any) => this.onDrop(String(e?.reason ?? 'closed')),
+        },
+      });
+      const first = this.reconnects === 0;
+      if (first) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate is seated and the exam begins now.' }] }], turnComplete: true });
+      else if (!this.handle) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The connection dropped and was restored. Transcript so far:\n' + this.lines.map(l => `${l.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${l.text}`).join('\n').slice(-12000) + '\nContinue the exam from where it stopped. Do not repeat what was already said.' }] }], turnComplete: true });
+    } catch (e: any) { return this.onDrop(String(e?.message ?? e)); }
+  }
+  private async onDrop(why: string) {
+    if (this.stopped) return;
+    this.session = null;
+    if (++this.reconnects > 6) return this.fail('The connection kept dropping (' + why + '). Your transcript so far is saved.');
+    if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 2); // try the next key
+    this.handle = this.reconnects > 2 ? null : this.handle; // stale handle -> start clean with a recap
+    await new Promise(r => setTimeout(r, 1200 * this.reconnects));
+    if (!this.stopped) this.connect();
+  }
+  private fail(msg: string) { this.h.onError(msg); this.flushToServer(); }
+
+  // ---------- messages from the examiner ----------
+  private async onMessage(m: any) {
+    if (m.sessionResumptionUpdate?.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
+    if (m.goAway) setTimeout(() => { if (!this.stopped) { this.session?.close?.(); } }, 500);
+    const sc = m.serverContent;
+    if (sc) {
+      if (sc.interrupted) this.stopPlayback();
+      for (const p of sc.modelTurn?.parts ?? []) if (p.inlineData?.data) this.play(unb64(p.inlineData.data));
+      if (sc.inputTranscription?.text) this.addText('candidate', sc.inputTranscription.text);
+      if (sc.outputTranscription?.text) this.addText('examiner', sc.outputTranscription.text);
+      if (sc.turnComplete) { this.flushCur(); this.micMuted = false; }
+    }
+    const calls = m.toolCall?.functionCalls;
+    if (calls?.length) {
+      this.flushCur();
+      const responses = [];
+      for (const c of calls) {
+        let out: any = {};
+        try { out = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: c.name, args: c.args })).json(); } catch { out = { error: 'tool failed' }; }
+        if (c.name === 'start_question' && out.ord) { this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord); }
+        if (c.name === 'request_nudge' && out.granted) this.pendingKind = 'nudge';
+        if (c.name === 'end_exam') setTimeout(() => this.finish(this.timeUp ? 'time' : 'finished'), 6000); // let the closing line play
+        responses.push({ id: c.id, name: c.name, response: { output: out } });
+      }
+      try { this.session?.sendToolResponse({ functionResponses: responses }); } catch {}
+    }
+  }
+
+  // ---------- transcript ----------
+  private addText(role: Speaker, text: string) {
+    if (!this.cur || this.cur.role !== role) {
+      this.flushCur();
+      this.cur = { seq: ++this.seq, role, text: '', ord: this.ord, kind: role === 'examiner' ? (this.pendingKind ?? 'followup') : 'answer' };
+      if (role === 'examiner') this.pendingKind = null;
+    }
+    this.cur.text += text; this.emit();
+  }
+  private flushCur() { if (this.cur?.text.trim()) { this.lines.push(this.cur); this.unsent.push(this.cur); } this.cur = null; this.emit(); }
+  private emit() { this.h.onLines(this.cur ? [...this.lines, this.cur] : [...this.lines]); }
+  private async flushToServer() {
+    if (!this.unsent.length) return; const batch = this.unsent; this.unsent = [];
+    try { const r = await post(`/api/sessions/${this.sessionId}/turns`, { turns: batch.map(l => ({ seq: l.seq, role: l.role, text: l.text, kind: l.kind, ord: l.ord })) }); if (!r.ok) throw 0; }
+    catch { this.unsent = [...batch, ...this.unsent]; } // keep for the next try
+  }
+  private beacon = () => { if (this.cur) this.flushCur(); if (this.unsent.length) navigator.sendBeacon(`/api/sessions/${this.sessionId}/turns`, new Blob([JSON.stringify({ turns: this.unsent.map(l => ({ seq: l.seq, role: l.role, text: l.text, kind: l.kind, ord: l.ord })) })], { type: 'application/json' })); };
+
+  // ---------- audio out ----------
+  private play(pcm: Uint8Array) {
+    const n = pcm.length >> 1; if (!n) return;
+    const dv = new DataView(pcm.buffer, pcm.byteOffset, n * 2);
+    const buf = this.outCtx.createBuffer(1, n, 24000); const ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
+    const s = this.outCtx.createBufferSource(); s.buffer = buf; s.connect(this.outGain);
+    this.nextAt = Math.max(this.nextAt, this.outCtx.currentTime + 0.05); s.start(this.nextAt); this.nextAt += buf.duration;
+    this.playing.push(s); s.onended = () => { this.playing = this.playing.filter(x => x !== s); };
+  }
+  private stopPlayback() { this.playing.forEach(s => { try { s.stop(); } catch {} }); this.playing = []; this.nextAt = 0; }
+
+  // ---------- speaking state, time, interruptions ----------
+  private trackSpeech(pcm: Int16Array) {
+    let sum = 0; for (let i = 0; i < pcm.length; i++) sum += (pcm[i] / 32768) ** 2;
+    const now = Date.now();
+    if (Math.sqrt(sum / pcm.length) > SPEECH_RMS && !this.examinerSpeaking()) {
+      if (now - this.lastSpeech > 1500) this.speechRun = now;   // new run after a pause
+      this.lastSpeech = now;
+    }
+  }
+  private examinerSpeaking() { return this.outCtx.currentTime < this.nextAt; }
+  private tick() {
+    this.h.onSpeaker(this.examinerSpeaking() ? 'examiner' : 'candidate');
+    const now = Date.now(), el = (now - this.startedAt) / 60000;
+    // Real barge-in: the examiner speaks over a long ramble (once per question, never before 75 s).
+    if (this.speechRun && now - this.lastSpeech < 1500 && now - this.speechRun > INTERRUPT_AFTER_S * 1000 && (this.interrupts.get(this.ord) ?? 0) < 1 && this.session && !this.timeUp) {
+      this.interrupts.set(this.ord, 1); this.speechRun = 0;
+      try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate has been talking continuously for over a minute. Cut in NOW, mid-sentence, irritated, and demand the point. One short sentence.' }] }], turnComplete: true }); } catch {}
+    }
+    if (!this.warned5 && el >= this.durationMin - 5 && this.session) { this.warned5 = true; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] Five minutes remain. Do not start a main question you cannot finish.' }] }], turnComplete: true }); } catch {} }
+    if (!this.timeUp && el >= this.durationMin && this.session) { this.timeUp = true; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] Time is up. Give one short flat closing line and call end_exam now.' }] }], turnComplete: true }); } catch {} }
+    if (this.timeUp && el >= this.durationMin + 1.5) this.finish('time');
+  }
+
+  async finish(why: 'finished' | 'time' | 'stopped') {
+    if (this.stopped) return; this.stopped = true;
+    this.timers.forEach(clearInterval); window.removeEventListener('pagehide', this.beacon);
+    this.flushCur(); await this.flushToServer();
+    try { this.session?.close(); } catch {}
+    this.stream?.getTracks().forEach(t => t.stop()); this.stopPlayback();
+    this.micCtx?.close(); this.outCtx?.close();
+    await post(`/api/sessions/${this.sessionId}/end`, {});
+    this.h.onEnd(why);
+  }
+}

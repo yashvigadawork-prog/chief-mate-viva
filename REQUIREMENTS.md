@@ -1,0 +1,98 @@
+# Requirement checklist (Chief Mate F2 viva app)
+
+Live site: https://chief-mate-viva.vercel.app (passcode in `.env.local`, line APP_PASSCODE)
+Last updated: 14 Nov 2026.
+
+Status words: **Tested** = actually run and checked. **Built, not tested** = code written, not run end to end. **Blocked** = cannot be done, reason given.
+"Synthetic mic" = the test fed computer-generated speech into the browser instead of a real microphone. No real human microphone was used in any test.
+
+## Important finding that changes one requirement
+Google Search grounding (the free-tier version, built into Gemini) is **refused on all three of your keys, on every model** ("quota exceeded"), both inside the voice session and as a normal request. So the original design (Google Search inside the live session) cannot run on these keys. What was built instead: the examiner calls a `web_search` tool on the server. It tries Google grounding first (works by itself if your quota ever allows it), then a free Tavily key if one is added. With neither, the examiner is told to skip any point the material does not cover, and the report says "could not be assessed reliably". Nothing is guessed. Billing was not turned on.
+
+## Infrastructure and rules
+| ID | Requirement | Status | Note |
+|---|---|---|---|
+| R-01 | Next.js, Vercel, Tailwind, shadcn/ui, Framer Motion, Recharts | **Tested** | Deployed and running |
+| R-02 | Neon Postgres stores everything | **Tested** | Project `chief-mate-viva`, Singapore |
+| R-03 | 3 Gemini keys as fallback chain, never in the browser | Partly tested | All 3 keys verified working; keys are never sent to the browser. The switch from key 1 to 2 to 3 on a failure was **not** triggered in any test. Keys from one Google project share one quota |
+| R-04 | Gemini Live voice, both ways, with transcripts | **Tested (synthetic mic)** | Candidate speech transcribed correctly, examiner voice streamed back |
+| R-05 | Short-lived token; real keys and examiner instructions stay on the server | **Tested** | Token contains no instructions; checked locally and on the live site |
+| R-06 | Search fallback with log, counter and warning | Partly tested | Tool, logging and counter work. **No search service is available yet** (see finding). Counter and warning level not tested with real searches |
+| R-07 | Private access (passcode) | **Tested** | Wrong passcode refused; pages locked without it |
+| R-08 | Zero data hallucination | Partly tested | Unassessable questions are flagged, not scored (seen in a real run). Quote checking built, see R-44 |
+
+## Look and feel
+| ID | Requirement | Status |
+|---|---|---|
+| R-10 | Exam room: dark, quiet, no decoration | **Tested** (viewed) |
+| R-11 | Minimal mode: indicator only | **Tested** (viewed live) |
+| R-12 | Full mode: indicator, waveform, transcript, timer, topic tag | **Tested** (viewed live; waveform line drawn, not judged by ear) |
+| R-13 | Display mode chosen before and remembered | Built, not tested (saved in the browser) |
+| R-14 | Other screens: navy maritime look, wave dividers, compass icons | **Tested** (viewed) |
+| R-15 | Real mobile and desktop layouts | **Tested** (home, report, dashboard viewed at both sizes) |
+| R-16 | Exam animations (250 ms fade, gentle pulse, smooth waveform, steady timer) | Built; not measured. Seen working, no timing check |
+| R-17 | Dashboard/report animations | Partly tested: score count-up and fade-in seen on the report. Chart line draw-in and badge colour change not seen with real data |
+| R-18 | Contrast, labels, focus rings, reduced motion | Built; **not audited** |
+
+## Examiner
+| ID | Requirement | Status |
+|---|---|---|
+| R-20 | Adversarial personality in every profile | **Tested (one session on one profile)**: curt, impatient, dismissive of waffle |
+| R-21 | 4 editable profiles, random, hidden | **Tested** (picked on the server; never sent to the browser). Only one profile was seen in action per run |
+| R-22 | Consistent, remembers earlier answers | Built, not tested over a full session |
+| R-23 | 1-3 follow-ups chosen live, aimed at the weakest point | **Tested** (follow-ups targeted the exact weak point; 2 questions only) |
+| R-24 | Trick questions | Built, not tested |
+| R-25 | Only ONE nudge per session, enforced in the database | **Tested** at the database (1st granted, 2nd refused). The examiner speaking it in a real session was not seen |
+| R-26 | Real interruption of rambling | **Tested (synthetic mic)**: examiner spoke over a 96-second ramble at about 75 s. Limit: triggers on time (non-stop speech for 75 s, once per question), not on meaning |
+| R-27 | Material first; search only if missing; never ungrounded | Partly tested (material used; search unavailable, so skipped points were flagged) |
+
+## Session setup and question bank
+| ID | Requirement | Status |
+|---|---|---|
+| R-30 | 25 min (6) or 45 min (12) | 25 min **tested**; 45 min built (12 questions), not run |
+| R-31 | New/repeat ratio, default 70/30 | Built; with no history every question is new (shown on screen) |
+| R-32 | Repeats only from Weak/Improving topics, weakest first | Built, **not tested** (needs scored history) |
+| R-33 | Syllabus with original numbering | **Tested** (26 topics from your photos) |
+| R-34 | Real questions kept in original wording with source | **Tested** (3,666 loaded from 2 PDFs and 18 photos; PDF questions parsed by rules, a few fragments or notes may be mixed in) |
+| R-35 | Real vs syllabus-built questions marked | **Tested** (AI-written type exists in the data model; none stored) |
+| R-36 | Every question tagged to a topic | Partly: 2,862 of 3,666 real questions tagged by keyword; 804 untagged and never asked |
+| R-37 | Expected answer points per question | **Not implemented, on purpose**: nothing invented. Judged against retrieved study-material text |
+| R-38 | Coverage gaps shown | **Tested** (Coverage page) |
+
+## Scoring and mastery
+| ID | Requirement | Status |
+|---|---|---|
+| R-40 | Tier 1: 3 categories per question, config-driven | Built; **no real question has been scored yet** (both test questions were unassessable, see finding) |
+| R-41 | Tier 2: 5 categories incl. Examination readiness | **Tested** (all 5 scored with explanations and quotes) |
+| R-42 | 1-5 bands, equal weights, no pass/fail | Equal-weight mean unit tested; no pass/fail anywhere |
+| R-43 | Empty anchor-answers slot | **Tested** (table exists, empty) |
+| R-44 | Explanations and word-for-word evidence quotes, checked against the transcript | **Tested for Tier 2** (quotes verified); Tier 1 path built, not seen with scores |
+| R-45 | Unassessable questions flagged, not guessed | **Tested** (seen twice) |
+| R-46 | Mastery rules incl. 10-session decay | **Tested** (12 unit tests). Not seen on real sessions |
+| R-47 | Full history kept | Built, not seen with real data |
+
+## Reports and dashboard
+| ID | Requirement | Status |
+|---|---|---|
+| R-50 | Report: every question, follow-ups, full answers, topic, times asked before | **Tested** (real run) |
+| R-51 | "Sourced from web — verify this yourself" flag | Built; shows only when a search returned something. Not seen (no search available) |
+| R-52 | 5 session scores once, with explanations | **Tested** |
+| R-53 | Overall summary and gaps | **Tested** (gaps section). Reinforced/newly Strong not seen |
+| R-54 | Dashboard charts, topic list, sparklines, totals | Empty state **tested**; with real scores **not tested** |
+| R-55 | Session history; interrupted sessions can be scored later | Built; scoring of an ended session **tested** |
+| R-56 | Test data kept apart | **Tested** (test sessions flagged, excluded from dashboard, deleted after testing) |
+
+## Reliability
+| ID | Requirement | Status |
+|---|---|---|
+| R-60 | Transcript saved while talking, duplicate-safe | **Tested** |
+| R-61 | Reconnect after a drop | Built, **not tested** |
+| R-62 | Sessions beyond 15 minutes (compression on) | Built, **not tested** (longest test ran about 4 minutes) |
+| R-63 | Ended or interrupted sessions can still be scored | **Tested** (ended). Closed-tab case not tested |
+| R-64 | Deployed to Vercel, verified | **Tested**: login lock, pages, database, token and a live examiner loop on the live site. Not connected to GitHub (no GitHub tool on this computer) |
+
+## Known weaknesses
+- Marking takes 1-3 minutes per session. A 12-question session was not timed; the limit on Vercel is 5 minutes.
+- Your study files do not define basics such as stowage factor, and have no IMSBC, ISGOTT, IMDG, SOLAS or MARPOL text. Without a search service, many questions will be "could not be assessed reliably".
+- In the transcript, a long answer that gets interrupted can appear after the examiner's cut-in line.
+- A real microphone, speakers and background noise have not been tested.
