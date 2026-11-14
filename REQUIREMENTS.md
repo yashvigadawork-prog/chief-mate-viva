@@ -108,3 +108,36 @@ Google Search grounding (the free-tier version, built into Gemini) is **refused 
 | R-75 | Candidate-written answers kept as unverified hints only | Built (32 questions have them; passed to the examiner marked unverified; never used for scoring). The earlier parser had dropped about 330 real questions written with dashes; fixed |
 | R-76 | List of things the app could not read or sort | Written: QUESTIONS_FOR_YASHVI.md and data/untagged-questions.txt |
 | R-77 | Third round: drop side remarks, tag off-syllabus separately, add rules for vague ones | **Done and checked by sampling**: 148 remarks switched off (reviewable), 189 tagged Off-syllabus (new topic OFF, can be asked), 21 left unsorted. Spot checks found and fixed several mistakes (real questions wrongly dropped); more may remain |
+
+## Human-led viva mode (added 14 Nov 2026)
+Tested = run against the real database and, where marked, through the real screens in the browser. **No real microphone, no second physical device and no network between two places was used.** The browser runs used a stand-in microphone (computer-generated voice) and two tabs on one Mac.
+
+| ID | Requirement | Status |
+|---|---|---|
+| H-01 | Entry, session setup (arrangement, length, new/repeat, names, audio retention) | **Tested** (screens + API) |
+| H-02 | Owner (candidate) and examiner roles; candidate screen only gets candidate-safe data | **Tested**: candidate endpoint returns no pack/wording; page and endpoint refuse guests |
+| H-03 | Recommendations from weak/improving/untested topics (same selection logic as AI mode); accept, replace, remove, add, reorder, regenerate | **Tested** (API; screens built and seen) |
+| H-04 | Only approved packs can be used; the owner approves, never AI or a guest | **Tested**: start refused until every question has an approved pack; unsourced drafts cannot be approved |
+| H-05 | Reference pack: wording, model answer, essential points, regulations/codes, technical details, common mistakes, prepared follow-ups, marking guidance, performance indicators | **Tested** with real drafts. Every item cites your study material or a web source; items without a valid source are removed. Quality of drafts is only as good as those sources |
+| H-06 | Pack and wording frozen at session start; later edits do not change the record | **Tested**: report kept the original wording after the question was edited |
+| H-07 | Examiner can show/hide the pack deliberately; **Cover** hides private material | **Tested in the browser**: with Cover on, pack words are absent from the page text and HTML, wording hidden, markers still work, Reveal restores |
+| H-08 | Prepared follow-ups and "intelligent" follow-ups | **Partly.** Prepared and checklist-driven suggestions work (suggestions shrink as essential points are ticked: 3 → 2 in test). **AI-written follow-up ideas from the transcript are NOT built.** |
+| H-09 | One-device arrangement | **Tested** (browser). Limit: with a guest examiner on a one-device setup the candidate cannot consent on that browser; the owner must be signed in there |
+| H-10 | Two-device same room | Built; consent sync and state polling **tested between two tabs**. Not tested on two real devices |
+| H-11 | Remote arrangement with in-app audio call | **Tested between two tabs**: call connected, both sides received audio, recording contained both voices mixed. Not tested across real networks; free setup has no relay server, strict networks may fail |
+| H-12 | Guest examiner invitation: one link per viva, 24 h, first browser claims, separate 6-digit PIN, 5 wrong PINs lock, owner can revoke, guest limited to that viva | **Tested** (API and real pages) |
+| H-13 | Recording with consent from both before it starts; pause/resume; status | **Tested** (consent gating, markers refused while paused, REC indicator). Recorder restart after a page reload built, not tested |
+| H-14 | Manual markers: question begins, answer starts/ends, follow-up begins, next question | **Tested** (order enforced by the server, double taps cannot corrupt the record) |
+| H-15 | Per-answer clips and full recording, playback, transcript beside them | **Tested**: 4 clips + 6-chunk full recording saved from a live browser run; byte-exact playback with Range. Limit: browsers cannot always jump inside the live full recording, so per-answer clips are the reliable way to jump |
+| H-16 | Speaker identification: automatic assist + manual correction | **Tested**: speaker comes from your markers (not voice analysis); changing it is stored as manual and kept in a correction log. No voice-based diarisation |
+| H-17 | Local transcription, correctable, original machine text kept | **Tested** (browser): stored clip transcribed on-device, flagged "machine-made, not verified"; edits and reviewed-ticks recorded |
+| H-18 | Go/no-go: ≥90% words, 3 min in <90 s, no freeze, reasonable download | **Passed on a generated voice only**: 93.4% words (maritime terms like "heeling" and "righting arm" were misheard), 191 s transcribed in 11 s, longest page stall 2 ms, one-time download 199 MB. **Not proven on a real voice.** Use `/human/check` with your own recording |
+| H-19 | Consent: before recording; AI separate; timestamps | **Tested** (both consents stored with time; AI consent stored with text hash) |
+| H-20 | Audio in Neon; 90-day default, configurable; owner can delete; text record permanent | **Tested** (daily job deleted only the expired viva; manual delete keeps transcripts). Neon free tier is 0.5 GB: about 4 MB per 45-minute viva |
+| H-21 | AI scoring optional, off by default, shows the exact anonymised text first, text only, never audio, needs a human-verified transcript | **Tested** with real Gemini: refused while off, refused without verified transcript, refused without consent or if the text differs, suggestions saved as pending |
+| H-22 | Tier 1 (three categories, 1-5, human-entered, average) and Tier 2 (five categories, human-entered); AI estimates never count until confirmed; overrides with reasons | **Tested** |
+| H-23 | Completion updates the same mastery system and dashboard once; a second attempt is refused | **Tested** (mastery moved, no double count, completed viva locked) |
+| H-24 | Report: info, questions, follow-ups, transcripts, audio, scores, comments, AI vs final, packs, mastery change, Tier 2, summary | **Tested** (viewed) |
+| H-25 | Dashboard filter (all / Human-led / AI) and comparison | **Tested** (filter showed charts and mastery for the human session; comparison card appears when both modes have data, not seen) |
+| H-26 | Session history for human-led sessions | Built, seen in the list; not exercised with several sessions |
+| H-27 | Reference-pack quality: model answers and follow-ups are AI-drafted from sources and approved by you | Process **tested**; you have approved no packs yet, so no real viva has been run |

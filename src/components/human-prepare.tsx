@@ -1,0 +1,121 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/bits';
+import { Wave } from '@/components/maritime';
+import { cn } from '@/lib/utils';
+
+type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_id: number | null; mastery: string };
+const api = (id: string, p: string, init?: RequestInit) => fetch(`/api/hl/${id}/${p}`, init).then(async r => ({ ok: r.ok, j: await r.json() }));
+const post = (id: string, p: string, body: unknown, method = 'POST') => api(id, p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+function PackBadge({ s }: { s: string | null }) {
+  const m: Record<string, [string, string]> = { approved: ['Pack approved', 'bg-[#dcefe5] text-st-strong border-[#a9d3bd]'], draft: ['Draft: needs your review', 'bg-[#f6ecd6] text-st-improving border-[#e4d09b]'], rejected: ['Rejected: draft again', 'bg-[#f6e3e3] text-st-weak border-[#e3b9b9]'] };
+  const [t, c] = m[s ?? ''] ?? ['No pack yet', 'bg-[#e7edf4] text-st-none border-[#c9d5e2]'];
+  return <span className={cn('inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium', c)}>{t}</span>;
+}
+
+function PackReview({ id, qid, onDone }: { id: string; qid: number; onDone: () => void }) {
+  const [d, setD] = useState<any>(null); const [rm, setRm] = useState<string[]>([]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { api(id, `packs?questionId=${qid}`).then(r => setD(r.j.pack)); }, [id, qid]);
+  if (!d) return <p className="p-3 text-sm text-muted-foreground">Loading…</p>;
+  const src = Object.fromEntries((d.sources as any[]).map(s => [s.id, s]));
+  const P = d.pack;
+  const Chips = ({ s }: { s: string[] }) => <span className="ml-1">{s.map(x => <span key={x} title={src[x]?.label + ': ' + (src[x]?.text ?? '').slice(0, 300)} className={cn('mr-1 cursor-help rounded px-1 text-[10px] font-semibold', x.startsWith('W') ? 'bg-[#fff6e0] text-[#7a5a14]' : 'bg-accent text-navy')}>{x}</span>)}</span>;
+  const List = ({ k, title }: { k: string; title: string }) => !P[k]?.length ? null : (
+    <div className="mt-3"><h4 className="text-xs font-semibold uppercase tracking-wider text-brass">{title}</h4>
+      <ul className="mt-1 space-y-1 text-sm">{P[k].map((x: any, i: number) => { const key = `${k}:${i}`, off = rm.includes(key); return (
+        <li key={i} className={cn('flex items-start gap-2', off && 'opacity-40 line-through')}>
+          <input type="checkbox" aria-label="Remove this item" className="mt-1" checked={off} onChange={() => setRm(off ? rm.filter(z => z !== key) : [...rm, key])} />
+          <span>{x.text}{x.src && <Chips s={x.src} />}{x.targets && <span className="ml-1 text-xs text-muted-foreground">(tests {x.targets.join(', ')})</span>}</span></li>); })}</ul></div>);
+  async function decide(decision: string) {
+    setBusy(true); setErr(''); const r = await post(id, 'packs', { packId: d.id, decision, removeItems: rm }, 'PUT');
+    if (!r.ok) { setErr(r.j.error); setBusy(false); return; } onDone();
+  }
+  return (
+    <div className="mt-3 rounded-lg border bg-white p-4">
+      <p className="text-xs text-muted-foreground">Check each point against its source (hover a source tag). Tick anything wrong to remove it. Blue tags = your study material, amber = web.</p>
+      {P.insufficient && <p className="mt-2 rounded bg-[#f6e3e3] p-2 text-sm text-st-weak">The sources support too little to build a trustworthy pack. You cannot approve this draft; try drafting again or replace the question.</p>}
+      <List k="model_answer" title="Model answer" /><List k="essential_points" title="Essential points" /><List k="regulations" title="Regulations and codes" /><List k="technical_details" title="Technical details" /><List k="common_mistakes" title="Common mistakes" /><List k="follow_ups" title="Prepared follow-ups" />
+      {P.marking_guidance && <div className="mt-3 text-sm"><h4 className="text-xs font-semibold uppercase tracking-wider text-brass">Marking guidance</h4>{Object.entries(P.marking_guidance).map(([k, v]) => <p key={k}><b className="capitalize">{k}:</b> {String(v)}</p>)}</div>}
+      {err && <p role="alert" className="mt-2 text-sm text-destructive">{err}</p>}
+      <div className="mt-4 flex gap-2"><Button size="sm" className="bg-st-strong" disabled={busy || P.insufficient} onClick={() => decide('approve')}><Check className="mr-1 size-4" />Approve this pack</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => decide('reject')}><X className="mr-1 size-4" />Reject</Button></div>
+    </div>
+  );
+}
+
+export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'owner' | 'guest'; arrangement: string }) {
+  const router = useRouter(); const owner = role === 'owner';
+  const [qs, setQs] = useState<Q[]>([]); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const [open, setOpen] = useState<number | null>(null); const [picker, setPicker] = useState<{ mode: 'add' | 'replace'; ord?: number } | null>(null);
+  const [term, setTerm] = useState(''); const [res, setRes] = useState<any[]>([]);
+  const [inv, setInv] = useState<{ path: string; pin: string } | null>(null); const [invSt, setInvSt] = useState<any>(null);
+  const load = useCallback(async () => { const r = await api(id, 'plan'); if (r.ok) setQs(r.j.questions); }, [id]);
+  useEffect(() => { load(); if (owner) api(id, 'invite').then(r => setInvSt(r.j.invite)); }, [id, owner, load]);
+  useEffect(() => { if (!picker) return; const t = setTimeout(async () => { const r = await api(id, `plan?search=${encodeURIComponent(term)}`); setRes(r.j.results ?? []); }, 250); return () => clearTimeout(t); }, [term, picker, id]);
+
+  const act = async (b: any) => { setBusy(b.action); setErr(''); const r = await post(id, 'plan', b); if (r.ok) setQs(r.j.questions); else setErr(r.j.error); setBusy(''); };
+  async function draft(qid: number) { setBusy('draft' + qid); setErr(''); const r = await post(id, 'packs', { questionId: qid }); if (!r.ok) setErr(r.j.error); await load(); setBusy(''); }
+  async function draftAll() {
+    const todo = qs.filter(x => x.pack_status !== 'approved' && x.pack_status !== 'draft'); setBusy('draftall');
+    let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) { const x = todo[i++]; await post(id, 'packs', { questionId: x.question_id }); await load(); } })); setBusy('');
+  }
+  async function start() { setBusy('start'); const r = await post(id, 'start', {}); if (!r.ok) { setErr(r.j.error); setBusy(''); return; } router.push(`/human/${id}/examiner`); }
+  const makeInvite = async () => { const r = await post(id, 'invite', {}); if (r.ok) { setInv(r.j); setInvSt({ status: 'active', failed_attempts: 0 }); } };
+  const ready = qs.length > 0 && qs.every(x => x.pack_status === 'approved');
+  const copy = (t: string) => navigator.clipboard?.writeText(t);
+
+  return (
+    <div className="space-y-6">
+      <div><h1 className="text-3xl font-semibold text-navy">Prepare the viva</h1><Wave className="mt-2" />
+        <p className="mt-3 max-w-3xl text-sm text-muted-foreground">These questions are recommended from your weak, improving and untested topics. {owner ? 'You' : 'The examiner'} can accept, replace, remove, add or reorder. Every question needs an approved reference pack before it can be used.</p></div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!!busy} onClick={() => act({ action: 'regenerate' })}>{busy === 'regenerate' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCw className="mr-2 size-4" />}Regenerate recommendations</Button>
+        <Button variant="outline" onClick={() => { setPicker({ mode: 'add' }); setTerm(''); }}><Plus className="mr-2 size-4" />Add a question</Button>
+        {owner && <Button variant="outline" disabled={!!busy} onClick={draftAll}>{busy === 'draftall' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}Draft all missing packs</Button>}
+      </div>
+      {err && <p role="alert" className="rounded-lg border border-destructive/40 bg-white p-3 text-sm text-destructive">{err}</p>}
+
+      {picker && <div className="rounded-xl border bg-white p-4">
+        <div className="flex items-center gap-2"><Search className="size-4 text-muted-foreground" /><input autoFocus value={term} onChange={e => setTerm(e.target.value)} placeholder={picker.mode === 'add' ? 'Search the question bank to add…' : `Search a replacement for question ${picker.ord}…`} className="h-10 flex-1 rounded border px-3 text-sm" /><Button size="sm" variant="ghost" onClick={() => setPicker(null)}>Close</Button></div>
+        <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto text-sm">{res.map(r => <li key={r.id}><button className="flex w-full items-start justify-between gap-3 rounded p-2 text-left hover:bg-accent/60" onClick={async () => { await act(picker.mode === 'add' ? { action: 'add', questionId: r.id } : { action: 'replace', ord: picker.ord, questionId: r.id }); setPicker(null); }}><span><span className="font-semibold text-navy">{r.topic_code}</span> {r.text.slice(0, 140)}</span><PackBadge s={r.pack_status} /></button></li>)}</ul></div>}
+
+      <ol className="space-y-3">
+        {qs.map(x => (
+          <li key={x.ord} className="rounded-xl border bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1"><p className="text-xs font-medium uppercase tracking-wider text-brass">Question {x.ord} · {x.topic_code} {x.topic_title.slice(0, 60)}</p>
+                <p className="mt-1 text-base font-medium text-navy">{x.text}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><StatusBadge status={x.mastery} /><span>{x.kind === 'supplied' ? 'Real surveyor/captain question' : 'Built from syllabus'}</span>{x.is_repeat && <span>· repeat</span>}<PackBadge s={x.pack_status} /></div></div>
+              <div className="flex flex-wrap gap-1">
+                <Button size="icon" variant="ghost" aria-label="Move up" disabled={x.ord === 1 || !!busy} onClick={() => act({ action: 'move', ord: x.ord, dir: 'up' })}><ArrowUp className="size-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label="Move down" disabled={x.ord === qs.length || !!busy} onClick={() => act({ action: 'move', ord: x.ord, dir: 'down' })}><ArrowDown className="size-4" /></Button>
+                <Button size="sm" variant="outline" onClick={() => { setPicker({ mode: 'replace', ord: x.ord }); setTerm(x.topic_code); }}>Replace</Button>
+                <Button size="icon" variant="ghost" aria-label="Remove question" onClick={() => act({ action: 'remove', ord: x.ord })}><Trash2 className="size-4" /></Button>
+                {owner && (x.pack_status === 'draft'
+                  ? <Button size="sm" className="bg-navy" onClick={() => setOpen(open === x.ord ? null : x.ord)}>{open === x.ord ? 'Hide pack' : 'Review pack'}</Button>
+                  : x.pack_status === 'approved' ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => draft(x.question_id)}>Draft a new version</Button>
+                  : <Button size="sm" className="bg-navy" disabled={!!busy} onClick={() => draft(x.question_id)}>{busy === 'draft' + x.question_id ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}Draft pack</Button>)}
+              </div></div>
+            {open === x.ord && owner && x.pack_status === 'draft' && <PackReview id={id} qid={x.question_id} onDone={() => { setOpen(null); load(); }} />}
+          </li>))}
+      </ol>
+
+      {owner && <section className="rounded-xl border bg-white p-5"><h2 className="font-serif text-xl text-navy">Invite a guest examiner (optional)</h2>
+        <p className="mt-1 text-sm text-muted-foreground">One link for this viva only. It expires in 24 hours and works on the first browser that uses it. Send the 6-digit PIN by a different route. The guest sees only this viva.</p>
+        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={makeInvite}>Create invitation</Button>
+          {invSt && invSt.status !== 'revoked' && <Button variant="outline" onClick={async () => { await post(id, 'invite', { action: 'revoke' }); setInv(null); setInvSt({ status: 'revoked' }); }}>Revoke</Button>}</div>
+        {inv && <div className="mt-3 space-y-2 rounded-lg bg-accent/50 p-3 text-sm"><p className="flex items-center gap-2 break-all"><b>Link:</b> {location.origin}{inv.path}<Button size="icon" variant="ghost" aria-label="Copy link" onClick={() => copy(location.origin + inv.path)}><Copy className="size-4" /></Button></p>
+          <p className="flex items-center gap-2"><b>PIN:</b> <span className="tnum text-2xl tracking-[0.3em]">{inv.pin}</span><Button size="icon" variant="ghost" aria-label="Copy PIN" onClick={() => copy(inv.pin)}><Copy className="size-4" /></Button></p><p className="text-xs text-muted-foreground">The PIN is shown only now and cannot be looked up later.</p></div>}
+        {invSt && !inv && <p className="mt-2 text-sm text-muted-foreground">Latest invitation: {invSt.status}{invSt.failed_attempts ? `, ${invSt.failed_attempts} wrong PIN attempt(s)` : ''}.</p>}</section>}
+
+      <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-md">
+        <p className="text-sm text-muted-foreground">{ready ? `All ${qs.length} questions have approved packs.` : 'Every question needs an approved pack before you can start.'} Arrangement: {arrangement === 'one' ? 'one device' : arrangement === 'two' ? 'two devices, same room' : 'remote'}.</p>
+        <Button size="lg" className="bg-navy hover:bg-deep" disabled={!ready || !!busy} onClick={start}>{busy === 'start' ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}Lock questions and continue</Button></div>
+    </div>
+  );
+}

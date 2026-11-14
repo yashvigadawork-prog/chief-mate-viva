@@ -179,3 +179,135 @@ ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS mastery_change jsonb;
 ALTER TABLE search_log ADD COLUMN IF NOT EXISTS provider text;
 ALTER TABLE search_log ADD COLUMN IF NOT EXISTS result text;
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS notes jsonb NOT NULL DEFAULT '[]';
+
+-- ================= HUMAN-LED MODE (additive) =================
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'ai';
+ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_mode_check;
+ALTER TABLE sessions ADD CONSTRAINT sessions_mode_check CHECK (mode IN ('ai','human'));
+ALTER TABLE sessions ALTER COLUMN profile_key DROP NOT NULL;
+ALTER TABLE sessions ALTER COLUMN display_mode DROP NOT NULL;
+ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_display_mode_check;
+ALTER TABLE sessions ADD CONSTRAINT sessions_display_mode_check CHECK (display_mode IS NULL OR display_mode IN ('minimal','full'));
+
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
+
+-- Reference pack = what a non-expert examiner needs. Only 'approved' packs can be used in a viva.
+CREATE TABLE IF NOT EXISTS reference_packs (
+  id serial PRIMARY KEY,
+  question_id int NOT NULL REFERENCES questions(id),
+  pack_version int NOT NULL,
+  question_version int NOT NULL,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected')),
+  pack jsonb NOT NULL,          -- model_answer, essential_points[{id,text,src}], regulations, technical_details, common_mistakes, follow_ups[{id,text,targets}], marking_guidance, scoring_criteria
+  sources jsonb NOT NULL DEFAULT '[]',
+  drafted_by text NOT NULL DEFAULT 'ai',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  approved_at timestamptz,
+  UNIQUE (question_id, pack_version)
+);
+
+CREATE TABLE IF NOT EXISTS hl_sessions (
+  session_id uuid PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  arrangement text NOT NULL CHECK (arrangement IN ('one','two','remote')),
+  candidate_name text NOT NULL DEFAULT 'Candidate',
+  examiner_name text NOT NULL DEFAULT 'Examiner',
+  phase text NOT NULL DEFAULT 'prepare',   -- prepare | consent | ready | asking | answering | between | followup_asking | followup_answering | review | done
+  current_ord int NOT NULL DEFAULT 0,
+  current_followup int,
+  recording text NOT NULL DEFAULT 'off',    -- off | on | paused | stopped
+  show_wording boolean NOT NULL DEFAULT false,
+  ai_enabled boolean NOT NULL DEFAULT false,
+  retention_days int NOT NULL DEFAULT 90,
+  audio_deleted_at timestamptz,
+  rec_ms int NOT NULL DEFAULT 0
+);
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS question_text text;
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS question_version int;
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS pack_id int REFERENCES reference_packs(id);
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS pack_snapshot jsonb;
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS checklist jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS examiner_comment text;
+
+CREATE TABLE IF NOT EXISTS hl_consents (
+  session_id uuid REFERENCES sessions(id) ON DELETE CASCADE,
+  role text CHECK (role IN ('candidate','examiner')),
+  consented_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (session_id, role)
+);
+CREATE TABLE IF NOT EXISTS hl_invites (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  pin_hash text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  failed_attempts int NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','claimed','locked','revoked')),
+  claimed_hash text, claimed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hl_followups (
+  id serial PRIMARY KEY,
+  session_question_id int NOT NULL REFERENCES session_questions(id) ON DELETE CASCADE,
+  ord int NOT NULL,
+  text text NOT NULL,
+  source text NOT NULL CHECK (source IN ('prepared','checklist','ai','custom'))
+);
+-- Append-only record of every examiner marker; ms is on the recording clock.
+CREATE TABLE IF NOT EXISTS hl_events (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  kind text NOT NULL,
+  ms int NOT NULL DEFAULT 0,
+  session_question_id int,
+  followup_id int,
+  meta jsonb NOT NULL DEFAULT '{}',
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hl_segments (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  session_question_id int REFERENCES session_questions(id) ON DELETE CASCADE,
+  followup_id int REFERENCES hl_followups(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('question','answer','followup_q','followup_a')),
+  start_ms int NOT NULL, end_ms int,
+  speaker text NOT NULL, speaker_source text NOT NULL DEFAULT 'auto' CHECK (speaker_source IN ('auto','manual')),
+  transcript text, transcript_original text,
+  transcript_status text NOT NULL DEFAULT 'none' CHECK (transcript_status IN ('none','machine','edited')),
+  reviewed boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS hl_audio (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  segment_id int REFERENCES hl_segments(id) ON DELETE CASCADE,   -- NULL = full recording
+  part int NOT NULL DEFAULT 0, seq int NOT NULL DEFAULT 0,
+  mime text NOT NULL, data bytea NOT NULL, bytes int NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (session_id, segment_id, part, seq)
+);
+CREATE TABLE IF NOT EXISTS hl_corrections (
+  id serial PRIMARY KEY, segment_id int NOT NULL REFERENCES hl_segments(id) ON DELETE CASCADE,
+  field text NOT NULL, old_value text, new_value text, at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hl_ai (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  session_question_id int, category_key text NOT NULL,
+  score int, reference_point text, quote text, rationale text,
+  decision text NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending','accepted','overridden')),
+  final_score int, override_reason text, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hl_ai_consents (
+  id serial PRIMARY KEY, session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  text_hash text NOT NULL, consented_at timestamptz NOT NULL DEFAULT now(), purpose text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hl_signals (
+  id serial PRIMARY KEY, session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  to_role text NOT NULL, kind text NOT NULL, payload jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now()
+);
+-- per-question and per-session human comments / confirmation flags
+ALTER TABLE session_scores ADD COLUMN IF NOT EXISTS human_confirmed boolean NOT NULL DEFAULT true;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS overall_comment text;
+ALTER TABLE session_questions DROP CONSTRAINT IF EXISTS session_questions_session_id_ord_key;
+ALTER TABLE session_questions DROP CONSTRAINT IF EXISTS session_questions_session_ord_uniq;
+ALTER TABLE session_questions ADD CONSTRAINT session_questions_session_ord_uniq UNIQUE (session_id, ord) DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE hl_sessions ADD COLUMN IF NOT EXISTS rec_part int NOT NULL DEFAULT 0;
