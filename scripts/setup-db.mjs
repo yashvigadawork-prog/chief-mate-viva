@@ -14,6 +14,7 @@ for (const [code, title, parent, items] of SYLLABUS) {
 }
 for (const [code, , parent] of SYLLABUS) if (parent) await q('UPDATE topics SET parent_code=$2 WHERE code=$1', [code, parent]);
 
+await q(`INSERT INTO topics(code,title,parent_code,sort,is_leaf,items) VALUES ('OFF','Off-syllabus questions (asked in real exams, not in the syllabus)',NULL,9999,true,'{}') ON CONFLICT (code) DO NOTHING`);
 let nq = 0;
 for (const [code, , , items] of SYLLABUS) {
   for (const [verb, list] of Object.entries(items ?? {})) for (const item of list) {

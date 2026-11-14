@@ -25,8 +25,12 @@ These are diagrams, photos, tables drawn as pictures, or blank slides. The app c
 - **International Convention for Safe Containers (CSC)**: pages 33-38
 - **Mate-s Receipts**: pages 7-8
 
-## 2. Questions the app could not match to a syllabus topic (869)
-The keyword rules could not place these, so they are kept but never asked in an exam. They are listed in `data/untagged-questions.txt` with their source. Many are not Function 2 syllabus topics (for example fishing vessel passage planning, classes of fire, loadline, OCIMF publications) and some are fragments. Tell me which of these you want asked and under which syllabus number, or tell me to leave them out.
+## 2. How the 869 unsorted questions were handled (done)
+- **148 side remarks switched off** (exam centre names, dates, "he said...", "can't recall"). They are not deleted. Review them in `data/dropped-remarks.txt`; tell me any that are real questions.
+- **189 tagged "Off-syllabus"** (load lines, mooring, SOLAS and ISM, OCIMF, fire, welfare and so on). They can be asked, show on the dashboard under "Off-syllabus", and count toward mastery like any topic.
+- **About 490 placed in syllabus topics** by new rules for the vague ones (typos like "naptha" and "angle of lol", abbreviations like NOP, SF, LD, COF, and so on).
+- **21 still unsorted**, listed in `data/untagged-questions.txt`. They are mostly questions that make no sense alone ("How many types?", "If yes how?") or are unclear (APCS code, "Contains of supplement"). Tell me what they refer to, or whether to drop them.
+- Tagging is by keyword rules, so a few questions may sit under a loosely matching topic.
 
 ## 3. Syllabus topics with few or no real surveyor questions
 Only syllabus-built questions exist for these, so they will feel less like the real exam: 12.2.2 (2 real), 12.3.1 (0), 13.1 (0), 13.2 (1), 14.1.4 (0). Do you have more real questions for them?
@@ -45,5 +49,4 @@ There is no text of the IMSBC Code, ISGOTT, IMDG Code, SOLAS, MARPOL, the IGC an
 The photos cut off at the page edges in a few places. No missing line was guessed. If your syllabus has items I did not transcribe, tell me.
 
 ## 8. Decisions still waiting on you
-- Search keys for Tavily, Exa, TinyFish and Serper or SerpAPI (none are in yet, so web search is currently unavailable).
 - Listen to the voices at `/voices` and pick the examiner's voice.

@@ -17,7 +17,7 @@ Google Search grounding (the free-tier version, built into Gemini) is **refused 
 | R-03 | 3 Gemini keys as fallback chain, never in the browser | Partly tested | All 3 keys verified working; keys are never sent to the browser. The switch from key 1 to 2 to 3 on a failure was **not** triggered in any test. Keys from one Google project share one quota |
 | R-04 | Gemini Live voice, both ways, with transcripts | **Tested (synthetic mic)** | Candidate speech transcribed correctly, examiner voice streamed back |
 | R-05 | Short-lived token; real keys and examiner instructions stay on the server | **Tested** | Token contains no instructions; checked locally and on the live site |
-| R-06 | Search fallback with log, counter and warning | Partly tested | Tool, logging and counter work. **No search service is available yet** (see finding). Counter and warning level not tested with real searches |
+| R-06 | Search fallback with log, counter and warning | Partly tested | Tool, logging and counter work and now return real results. Warning level not tested at the threshold |
 | R-07 | Private access (passcode) | **Tested** | Wrong passcode refused; pages locked without it |
 | R-08 | Zero data hallucination | Partly tested | Unassessable questions are flagged, not scored (seen in a real run). Quote checking built, see R-44 |
 
@@ -100,10 +100,11 @@ Google Search grounding (the free-tier version, built into Gemini) is **refused 
 ## Second round: your change requests
 | ID | Request | Status |
 |---|---|---|
-| R-70 | Web search always on, with Tavily, Exa, TinyFish and Serper/SerpAPI as backups | Built: chain is Google grounding, Tavily, Exa, TinyFish, Serper, SerpAPI, each skipped if it has no key. **Not tested with real results: none of the four keys has been provided yet**, so search is currently unavailable. Request formats follow each service's documentation (checked for TinyFish only) |
+| R-70 | Web search always on, with Tavily, Exa, TinyFish and Serper/SerpAPI as backups | **Tested.** All five keys (Tavily, Exa, TinyFish, Serper, SerpAPI) work with a real query and are set on Vercel. Chain run live: Google refused (quota), Tavily answered; with Tavily and Exa broken on purpose, TinyFish answered. Serper and SerpAPI work individually but were not reached in the chain test. Results are short snippets, not full pages |
 | R-71 | Examiner sounds like an Indian man | Built: Indian-English persona and accent setting accepted by Gemini Live, voice chosen on the /voices page. **Accent not judged** (I cannot listen): 8 voices to choose from by ear. Default Charon until you choose |
 | R-72 | Examiner becomes openly rude after rambling, wrong or partly right answers, about every second time | **Tested** (headless, text answers): the examiner called the random tone check after each weak answer and was rude about half the time ("That is not an answer. Let us move on."). Chance is set in data/config.mjs. Limits agreed with you: no swearing, no remarks about you personally, no hints |
 | R-73 | Deploy through a GitHub repository | **Done**: private repo `yashvigadawork-prog/chief-mate-viva`, code pushed, Vercel project linked to it. First push-triggered deploy being checked |
 | R-74 | Extract ALL information in the folder | Done as far as possible: PDFs by text, 550 picture pages and the scanned 303-page oil tanker file by OCR, 2 new gas and chemical tanker courses added, question photos by hand. 83 pages have nothing readable (pictures). See QUESTIONS_FOR_YASHVI.md |
 | R-75 | Candidate-written answers kept as unverified hints only | Built (32 questions have them; passed to the examiner marked unverified; never used for scoring). The earlier parser had dropped about 330 real questions written with dashes; fixed |
 | R-76 | List of things the app could not read or sort | Written: QUESTIONS_FOR_YASHVI.md and data/untagged-questions.txt |
+| R-77 | Third round: drop side remarks, tag off-syllabus separately, add rules for vague ones | **Done and checked by sampling**: 148 remarks switched off (reviewable), 189 tagged Off-syllabus (new topic OFF, can be asked), 21 left unsorted. Spot checks found and fixed several mistakes (real questions wrongly dropped); more may remain |

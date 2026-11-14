@@ -13,11 +13,11 @@ export default async function Dashboard() {
     q<any>(`SELECT s.completed_seq AS session, qs.category_key AS k, avg(qs.score)::float AS v FROM question_scores qs JOIN session_questions sq ON sq.id=qs.session_question_id JOIN sessions s ON s.id=sq.session_id
             WHERE s.status='completed' AND NOT s.is_test AND qs.score IS NOT NULL GROUP BY 1,2 ORDER BY 1`),
     q<any>(`SELECT s.completed_seq AS session, ss.category_key AS k, ss.score::float AS v FROM session_scores ss JOIN sessions s ON s.id=ss.session_id WHERE s.status='completed' AND NOT s.is_test AND ss.score IS NOT NULL ORDER BY 1`),
-    q<any>(`SELECT t.code, t.title, p.title AS parent, tm.status, tm.streak, tm.times_asked,
+    q<any>(`SELECT t.code, t.title, COALESCE(p.title,'Off-syllabus') AS parent, tm.status, tm.streak, tm.times_asked,
               COALESCE((SELECT json_agg(x.score ORDER BY x.at) FROM (SELECT e.score::float, e.at FROM topic_events e JOIN sessions s ON s.id=e.session_id WHERE e.topic_code=t.code AND e.event='score' AND NOT s.is_test ORDER BY e.at DESC LIMIT 8) x),'[]') AS scores,
               (SELECT e.old_status FROM topic_events e JOIN sessions s ON s.id=e.session_id WHERE e.topic_code=t.code AND e.event IN ('status_change','decay') AND NOT s.is_test ORDER BY e.at DESC LIMIT 1) AS prev,
               (SELECT s.completed_seq FROM topic_events e JOIN sessions s ON s.id=e.session_id WHERE e.topic_code=t.code AND e.event IN ('status_change','decay') AND NOT s.is_test ORDER BY e.at DESC LIMIT 1) AS changed_in
-            FROM topics t JOIN topic_mastery tm ON tm.topic_code=t.code JOIN topics p ON p.code=t.parent_code WHERE t.is_leaf ORDER BY t.sort`),
+            FROM topics t JOIN topic_mastery tm ON tm.topic_code=t.code LEFT JOIN topics p ON p.code=t.parent_code WHERE t.is_leaf ORDER BY t.sort`),
     q<any>(`SELECT 1`),
     q<any>(`SELECT count(*)::int AS n, count(*) FILTER (WHERE origin='live')::int AS live, count(*) FILTER (WHERE ts > now() - interval '30 days')::int AS recent FROM search_log l JOIN sessions s ON s.id=l.session_id WHERE NOT s.is_test`),
     q<any>(`SELECT value FROM app_config WHERE key='searchQuota'`),
