@@ -1,3 +1,2 @@
-import { Suspense } from 'react';
-import { SettingsView } from '@/components/voyage/settings-view';
-export default function Page() { return <Suspense><SettingsView /></Suspense>; }
+import { redirect } from 'next/navigation';
+export default function Page() { redirect('/voyage/setup'); }

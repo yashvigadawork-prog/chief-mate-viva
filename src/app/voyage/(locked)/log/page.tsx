@@ -1,2 +1,2 @@
-import { LogView } from '@/components/voyage/lists';
-export default function Page() { return <LogView />; }
+import { redirect } from 'next/navigation';
+export default function Page() { redirect('/voyage'); }

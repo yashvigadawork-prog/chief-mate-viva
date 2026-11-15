@@ -1,2 +1,2 @@
-import { FindView } from '@/components/voyage/lists';
-export default function Page() { return <FindView />; }
+import { redirect } from 'next/navigation';
+export default function Page() { redirect('/voyage/companies?find=1'); }

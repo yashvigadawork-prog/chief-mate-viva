@@ -1,2 +1,2 @@
-import { FollowupsView } from '@/components/voyage/lists';
-export default function Page() { return <FollowupsView />; }
+import { redirect } from 'next/navigation';
+export default function Page() { redirect('/voyage'); }

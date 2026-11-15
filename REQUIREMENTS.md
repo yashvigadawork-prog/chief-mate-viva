@@ -144,6 +144,8 @@ Tested = run against the real database and, where marked, through the real scree
 
 ## VOYAGE: Warren's Second Officer job search (added 14 Nov 2026)
 Same Next.js app, same Vercel project, same Neon database (tables prefixed `voyage_`). Setup steps: `VOYAGE_SETUP.md`.
+
+**15 Nov 2026 restructure:** VOYAGE now has three areas: Today, Companies (List/Board, Find more as a swipe-style review deck, one page per company with Fit, People and Outreach plus a single timeline) and Setup (checklist, profile, CV, preferences, Gmail, Hunter/Apollo, password). The old Find, Contacts, Pipeline, Follow-ups, Log and Settings pages redirect to the right place. Fit comes only from Setup preferences. The restructure compiles and builds and the 14 unit tests pass, but the new screens were **not viewed or clicked through** after the restructure (the VOYAGE password already exists on the shared database, so I could not unlock it) and the earlier API regression run was not repeated. The rows below describe behaviour tested before the restructure.
 "Tested" = run against the real database. "Pretend Gmail" = my own local stand-in for Google's Gmail API, used because no Google credentials exist yet. **Nothing here has touched a real Gmail, Apollo or Hunter account.**
 
 | ID | Requirement | Status |
@@ -168,5 +170,5 @@ Same Next.js app, same Vercel project, same Neon database (tables prefixed `voya
 | V-18 | Follow-up cadence Day 7 / Day 21 / quarterly, checked when VOYAGE opens, never auto-sent | **Tested** with dated test records (day 6 none, day 8 first, day 22 second, auto-move to Quarterly re-touch with history marked "auto", re-touch at ~90 days, stopped and replied companies skipped) |
 | V-19 | Nine statuses, any-to-any manual change, full history | **Tested** (New to Interview directly; history keeps old/new/source/notes) |
 | V-20 | Phone/WhatsApp/interview/note recorded by hand | **Tested** |
-| V-21 | Voyage look: ports on a route, status colours, ship, badges, Captain's Log, own identity | Route map, colours, ship, badges, log **viewed** (phone-sized pane); badges and log entries come only from real events (**tested**). **Desktop-width layout not viewed**; badge unlock animation not watched |
+| V-21 | Voyage look: ports on a route, status colours, ship, badges, Captain's Log, own identity | Route map, colours, ship, badges, log **viewed** (phone-sized pane); badges and log entries come only from real events (**tested**). New Today/Companies/Setup screens not yet viewed; desktop-width layout not viewed; badge unlock animation not watched |
 | V-22 | Data in the same Neon DB, no paid service introduced | **Tested** |

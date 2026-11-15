@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { ExternalLink, Loader2, Paperclip, Send } from 'lucide-react';
 import { vget, vpost } from './api';
 
@@ -11,7 +12,7 @@ export function EmailComposer({ company, contacts, type, contactId: c0, onDone }
   useEffect(() => { draft(contactId); vget('home?sync=0').then(r => { setCv(r.j.cv); setGm(r.j.gmail); }); }, []); // eslint-disable-line
   useEffect(() => { if (!d) return; const t = setTimeout(async () => { const r = await vpost('outreach', { action: 'check', subject, body, company: company.name }); setProbs(r.j.problems ?? []); await vpost('outreach', { action: 'save_draft', id: d.messageId, subject, body, toEmail: to, contactId }); }, 700); return () => clearTimeout(t); }, [subject, body, to]); // eslint-disable-line
   async function send() { setBusy(true); setMsgs([]); const r = await vpost('outreach', { action: 'send_email', id: d.messageId, subject, body, toEmail: to, confirm: true }); setBusy(false); setConfirm(false); if (r.ok) { setSent(r.j.sentInLast24h); onDone(); } else setMsgs(r.j.missing ?? [r.j.error]); }
-  if (sent != null) return <p className="rounded-2xl bg-[#d8f7ee] p-4 text-sm font-semibold text-[#0a7f6c]">Sent from your Gmail. You have sent {sent} application email{sent === 1 ? '' : 's'} in the last 24 hours.</p>;
+  if (sent != null) return <p className="relative overflow-hidden rounded-2xl bg-[#d8f7ee] p-4 text-sm font-semibold text-[#0a7f6c]"><motion.span aria-hidden className="absolute top-3 text-[#0a7f6c]" initial={{ x: 0, y: 0, opacity: 1 }} animate={{ x: 420, y: -30, opacity: 0 }} transition={{ duration: 1.1, ease: 'easeIn' }}><Send className="size-5" /></motion.span>Sent from your Gmail. You have sent {sent} application email{sent === 1 ? '' : 's'} in the last 24 hours.</p>;
   if (busy && !d) return <p className="flex items-center gap-2 text-sm text-[#4c7a94]"><Loader2 className="size-4 animate-spin" />Drafting a personalised email…</p>;
   if (!d) return <div className="space-y-2"><p className="rounded-2xl bg-[#ffe6df] p-3 text-sm text-[#c1452b]">{err}</p></div>;
   const sel = contacts.find(c => c.id === contactId); const guessed = sel?.email_status === 'guessed' && sel.email?.toLowerCase() === to.toLowerCase();
@@ -23,7 +24,7 @@ export function EmailComposer({ company, contacts, type, contactId: c0, onDone }
       <label className="block text-sm font-bold">Message (edit anything, including greeting and signature)<textarea value={body} onChange={e => setBody(e.target.value)} rows={14} /></label>
       {d.factUsed && <p className="text-xs text-[#4c7a94]">Opening is based on this sourced fact: {d.factUsed}</p>}
       {probs.length > 0 && <ul className="rounded-2xl bg-[#fff6e6] p-3 text-sm text-[#8a6100]">{probs.map(p => <li key={p}>• {p}</li>)}</ul>}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-[#eef7fb] p-3 text-sm"><Paperclip className="size-4" />{cv ? <span>Attached: <b>{cv.filename}</b> (the same CV on every email)</span> : <b className="text-[#c1452b]">No CV uploaded. Upload it in Settings first.</b>}<span className="ml-auto">{gm?.connected ? `From ${gm.email}` : <b className="text-[#c1452b]">Gmail not connected</b>}</span></div>
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-[#eef7fb] p-3 text-sm"><Paperclip className="size-4" />{cv ? <span>Attached: <b>{cv.filename}</b> (the same CV on every email)</span> : <b className="text-[#c1452b]">No CV uploaded. Upload it in Setup first.</b>}<span className="ml-auto">{gm?.connected ? `From ${gm.email}` : <b className="text-[#c1452b]">Gmail not connected</b>}</span></div>
       {msgs.length > 0 && <ul role="alert" className="rounded-2xl bg-[#ffe6df] p-3 text-sm text-[#c1452b]">{msgs.map(m => <li key={m}>• {m}</li>)}</ul>}
       <div className="flex flex-wrap gap-2">{!confirm ? <button className="v-btn coral" disabled={busy || !to || !cv || !gm?.connected || guessed} onClick={() => setConfirm(true)}><Send className="size-4" />Review and send</button>
         : <><button className="v-btn coral" disabled={busy} onClick={send}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}Yes, send this email now to {to}</button><button className="v-btn ghost" onClick={() => setConfirm(false)}>Not yet</button></>}

@@ -1,2 +1,2 @@
-import { HomeView } from '@/components/voyage/home-view';
-export default function Page() { return <HomeView />; }
+import { TodayView } from '@/components/voyage/today-view';
+export default function Page() { return <TodayView />; }
