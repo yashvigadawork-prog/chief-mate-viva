@@ -72,11 +72,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <div key={t.code}>
               {head && <div className="bg-muted/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-navy">{head}</div>}
               <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 border-t px-4 py-3 transition-colors hover:bg-accent/50 sm:grid-cols-[5.5rem_1fr_auto_6rem_auto]">
-                <span className="tnum text-sm font-semibold text-navy sm:order-none">{t.code}</span>
-                <span className="col-span-2 text-sm sm:col-span-1">{t.title}</span>
-                <span className="order-last col-span-2 text-xs text-muted-foreground sm:order-none sm:col-span-1">{t.times_asked ? `${t.times_asked} asked${t.streak ? ` · streak ${t.streak}` : ''}` : 'never asked'}</span>
+                {/* Phone: code + badge on row 1, title row 2, stats row 3. From sm up: one line, in DOM order. */}
+                <span className="tnum order-1 text-sm font-semibold text-navy sm:order-none">{t.code}</span>
+                <span className="order-3 col-span-2 min-w-0 text-sm sm:order-none sm:col-span-1">{t.title}</span>
+                <span className="order-4 col-span-2 text-xs text-muted-foreground sm:order-none sm:col-span-1">{t.times_asked ? `${t.times_asked} asked${t.streak ? ` · streak ${t.streak}` : ''}` : 'never asked'}</span>
                 <span className="hidden sm:block"><Sparkline scores={t.scores} /></span>
-                <StatusBadge status={t.status} from={t.changed_in === latest && t.changed_in ? t.prev : undefined} className="justify-self-end" />
+                <StatusBadge status={t.status} from={t.changed_in === latest && t.changed_in ? t.prev : undefined} className="order-2 justify-self-end sm:order-none" />
               </div></div>); })}
         </div></section>
     </>
