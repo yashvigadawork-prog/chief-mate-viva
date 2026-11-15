@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { checkMilestones, gate, logEvent, setStatus } from '@/lib/voyage/core';
-import { draftEmail, draftLinkedIn, problems } from '@/lib/voyage/draft';
+import { draftEmail, draftLinkedIn, loadProfile, problems } from '@/lib/voyage/draft';
 import * as gmail from '@/lib/voyage/gmail';
 
 export const maxDuration = 120;
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
         const [{ n }] = await q<any>(`SELECT count(*)::int n FROM voyage_messages WHERE channel='email' AND direction='out' AND status='sent' AND sent_at > now() - interval '24 hours'`); return NextResponse.json({ ok: true, sentInLast24h: n, gmailMessageId: r.id });
       } catch (e: any) { await q(`UPDATE voyage_messages SET status='failed', error=$2 WHERE id=$1`, [m.id, String(e.message).slice(0, 300)]); return NextResponse.json({ error: `Gmail did not send it: ${e.message}`, notSent: true }, { status: 502 }); }
     }
-    if (b.action === 'check') return NextResponse.json({ problems: problems({ subject: b.subject, body: b.body ?? '' }, b.company ?? '') });
+    if (b.action === 'check') return NextResponse.json({ problems: problems({ subject: b.subject, body: b.body ?? '' }, b.company ?? '', (await loadProfile()).facts) });
   } catch (e: any) { return NextResponse.json({ error: String(e.message).slice(0, 300) }, { status: 500 }); }
   return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
 }

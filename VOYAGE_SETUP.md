@@ -2,7 +2,7 @@
 
 VOYAGE lives at `/voyage` inside the same app. It needs the normal app login, then its own VOYAGE password, which Warren creates himself the first time he opens it (stored only as a salted hash).
 
-VOYAGE has three areas: **Today** (what needs you now), **Companies** (list or board, find more, each company's page) and **Setup** (profile, CV, job preferences, Gmail, Hunter/Apollo, password). Setup opens with a checklist.
+VOYAGE has three areas: **Today** (what needs you now), **Companies** (list or board, find more, each company's page) and **Setup** (profile, CV, job preferences, Gmail, Hunter, password). Setup opens with a checklist.
 
 Works with nothing extra: company directory, tiers, preferences and re-checks, CV upload, research and company discovery (uses the app's existing search services and Gemini), LinkedIn drafting, email drafting, pipeline, follow-up dates, Captain's Log, badges.
 
@@ -13,7 +13,6 @@ Works with nothing extra: company directory, tiers, preferences and re-checks, C
 | Your name, contact, CV | you | VOYAGE > Setup |
 | `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` | Google Cloud Console (section 1) | `.env.local` AND Vercel env vars, then redeploy |
 | `HUNTER_API_KEY` (optional) | hunter.io > API | `.env.local` AND Vercel env vars, then redeploy |
-| `APOLLO_API_KEY` (optional) | Apollo > Settings > Integrations > API | `.env.local` AND Vercel env vars, then redeploy |
 
 The four key fields already exist, empty, in `.env.local`. `.env.local` only runs the app on your own computer; the live site reads Vercel's copy, so paste into both.
 
@@ -30,9 +29,9 @@ Only Warren (or whoever owns the Gmail) can do this, in Google's own pages:
 8. Copy the client ID and client secret into `.env.local` (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) and into Vercel > Settings > Environment Variables, then redeploy.
 9. In VOYAGE > Setup press "Connect Gmail" and approve on Google's screen. The Gmail password is never entered into this app.
 
-## 2. Hunter and Apollo (optional; used while free credits last)
+## 2. Hunter (optional; used while free credits last)
 - Hunter: hunter.io > API > copy the key into `HUNTER_API_KEY`. The free plan is 50 pooled credits a month at the time of checking. Hunter reports the real balance.
-- Apollo: Settings > Integrations > API > create a key into `APOLLO_API_KEY`. Apollo's free plan gives 75 credits a month, but it is NOT confirmed that the free plan includes API access. If Apollo refuses, the app says so, charges nothing and you use LinkedIn or the company website.
+- Apollo is not used: its search and enrichment APIs are paid-plan only.
 - If a key is missing or its credits are used up, the app falls back to LinkedIn, company websites and manual research.
 
 ## 3. What every email needs before it can be sent

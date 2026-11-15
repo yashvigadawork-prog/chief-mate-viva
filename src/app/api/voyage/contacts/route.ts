@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { gate } from '@/lib/voyage/core';
-import { apolloReveal, apolloSearch, hunterBalance, hunterSearch, hunterVerify, usage, websiteContacts } from '@/lib/voyage/providers';
+import { hunterBalance, hunterSearch, hunterVerify, usage, websiteContacts } from '@/lib/voyage/providers';
 
 export const maxDuration = 120;
 const ST = ['verified', 'reported', 'unverified', 'guessed', 'none'];
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     if (b.action === 'guess') { const [c] = await q<any>(`SELECT website FROM voyage_companies WHERE id=$1`, [b.companyId]); const d = c?.website?.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]; if (!d || !b.name) return NextResponse.json({ error: 'Needs the company website and the person\'s name.' }, { status: 400 });
       const [f, ...rest] = String(b.name).toLowerCase().replace(/[^a-z ]/g, '').split(/\s+/); const l = rest.pop() ?? ''; const email = `${f}${l ? '.' + l : ''}@${d}`;
       await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,source,notes) VALUES ($1,$2,$3,$4,'guessed','pattern guess, NOT verified','pattern guess','Guessed address. Verify it before using it.') ON CONFLICT DO NOTHING`, [b.companyId, b.name, b.position || null, email]); return NextResponse.json({ ok: true, email }); }
-    const map: Record<string, () => Promise<any>> = { apollo_search: () => apolloSearch(b.companyId), apollo_reveal: () => apolloReveal(b.contactId), hunter_search: () => hunterSearch(b.companyId), hunter_verify: () => hunterVerify(b.contactId), hunter_balance: () => hunterBalance(), website: () => websiteContacts(b.companyId) };
+    const map: Record<string, () => Promise<any>> = { hunter_search: () => hunterSearch(b.companyId), hunter_verify: () => hunterVerify(b.contactId), hunter_balance: () => hunterBalance(), website: () => websiteContacts(b.companyId) };
     if (map[b.action]) { const r = await map[b.action](); return NextResponse.json({ ...r, usage: await usage() }, { status: r.ok === false ? 422 : 200 }); }
   } catch (e: any) { return NextResponse.json({ error: String(e.message).slice(0, 300) }, { status: 500 }); }
   return NextResponse.json({ error: 'Unknown action' }, { status: 400 });

@@ -37,7 +37,7 @@ export async function POST(req: Request) {
       if ('pref_override' in b) { vals.push(['meets', 'fails'].includes(b.pref_override) ? b.pref_override : null); sets.push(`pref_override=$${vals.length}`); }
       if (b.fleet && typeof b.fleet === 'object') { vals.push(JSON.stringify(Object.fromEntries(Object.entries(b.fleet).filter(([, v]) => v !== '' && v != null)))); sets.push(`fleet = fleet || $${vals.length}::jsonb`); }
       if (sets.length) await q(`UPDATE voyage_companies SET ${sets.join(', ')} WHERE id=$1`, vals);
-      if (b.fleet) { const [c] = await q<any>(`SELECT name, fleet FROM voyage_companies WHERE id=$1`, [id]); const ev = evaluate(await prefs(), c); await q(`UPDATE voyage_companies SET pref_status=$2, pref_detail=$3 WHERE id=$1`, [id, ev.status, JSON.stringify(ev.checks)]); }
+      if (b.fleet) { const [c] = await q<any>(`SELECT name, fleet, research FROM voyage_companies WHERE id=$1`, [id]); const ev = evaluate(await prefs(), c); await q(`UPDATE voyage_companies SET pref_status=$2, pref_detail=$3 WHERE id=$1`, [id, ev.status, JSON.stringify(ev.checks)]); }
       if ('stopped' in b) await logEvent('company', b.stopped ? 'Follow-ups stopped for a company.' : 'Follow-ups resumed for a company.', id); return NextResponse.json({ ok: true });
     }
     if (b.action === 'research') { const r = await researchCompany(id); return NextResponse.json(r, { status: r.ok ? 200 : 502 }); }

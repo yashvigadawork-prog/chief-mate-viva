@@ -17,7 +17,7 @@ export async function runQueries(queries: Record<string, string>): Promise<QR[]>
 export async function researchCompany(id: number) {
   const [c] = await q<any>(`SELECT * FROM voyage_companies WHERE id=$1`, [id]); if (!c) throw new Error('No such company');
   const n = c.name.replace(/\(.*?\)/g, '').trim();
-  const res = await runQueries({ pay: `${n} ship management seafarer salary pay reputation`, safety: `${n} safety record vessel condition port state control detentions`, stability: `${n} company history fleet size owned managed vessels bulk carriers container ships`, welfare: `${n} seafarers crew welfare working conditions reviews contract leave`, contact: `${n} official website crewing recruitment careers contact` });
+  const res = await runQueries({ pay: `${n} ship management seafarer salary pay reputation`, safety: `${n} safety record vessel condition port state control detentions`, stability: `${n} company history fleet size owned managed vessels bulk carriers container ships`, welfare: `${n} seafarers crew welfare working conditions reviews contract leave`, contact: `${n} official website crewing recruitment careers contact`, trade: `${n} fleet trading routes regions ports served` });
   if (!res.some(r => r.text)) return { ok: false as const, error: 'No web search service returned results, so nothing could be researched.' };
   const prompt = `Research summary for a Second Officer job seeker. Use ONLY the search results below. Do not use outside knowledge. A missing fact is "not established". Absence of negative reports is NOT evidence of good performance.
 COMPANY: ${c.name}
@@ -44,7 +44,7 @@ Rules: each finding needs a src id. "type": independently_verified = from an ind
   await q(`UPDATE voyage_companies SET fleet = fleet || $2::jsonb, website = COALESCE(website, $3), hq = COALESCE(hq, $4), research=$5, researched_at=now(), sources=$6, ai_tier=$7, ai_tier_status=$8, ai_tier_reason=$9 WHERE id=$1`,
     [id, JSON.stringify(fleet), websiteSrc, fleetOk && j.fleet?.hq ? String(j.fleet.hq) : null, JSON.stringify({ criteria, missing: j.tier?.missing ?? [] }), JSON.stringify(sources), tierVal, tierStatus, String(j.tier?.reason ?? '').slice(0, 800)]);
   await q(`INSERT INTO voyage_research_log(company_id,criteria,findings,sources,tier_reco,tier_changed_from) VALUES ($1,$2,$3,$4,$5,$6)`, [id, JSON.stringify(res.map(r => ({ id: r.id, criterion: r.criterion, query: r.query, via: r.provider }))), JSON.stringify(criteria), JSON.stringify(sources), JSON.stringify({ value: tierVal, status: tierStatus, reason: j.tier?.reason }), prev?.ai_tier ?? null]);
-  const prefs = ((await q<any>(`SELECT data FROM voyage_prefs WHERE id=1`))[0]?.data ?? {}) as Prefs; const [c2] = await q<any>(`SELECT name, fleet FROM voyage_companies WHERE id=$1`, [id]); const ev = evaluate(prefs, c2);
+  const prefs = ((await q<any>(`SELECT data FROM voyage_prefs WHERE id=1`))[0]?.data ?? {}) as Prefs; const [c2] = await q<any>(`SELECT name, fleet, research FROM voyage_companies WHERE id=$1`, [id]); const ev = evaluate(prefs, c2);
   await q(`UPDATE voyage_companies SET pref_status=$2, pref_detail=$3 WHERE id=$1`, [id, ev.status, JSON.stringify(ev.checks)]);
   await logEvent('research', `Charts updated: ${c.name} researched (${tierStatus} tier ${tierVal ?? 'not set'}).`, id);
   return { ok: true as const, tier: tierVal, status: tierStatus };
