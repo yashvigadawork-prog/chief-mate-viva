@@ -1,6 +1,8 @@
 'use client';
 import { GoogleGenAI, Modality } from '@google/genai';
 
+const OUT_BOOST = 3; // about +9.5 dB on the examiner's voice
+
 export type Speaker = 'examiner' | 'candidate';
 export type Line = { seq: number; role: Speaker; text: string; kind?: string; ord: number };
 export type Handlers = {
@@ -39,7 +41,10 @@ export class LiveExam {
     const micAn = this.micCtx.createAnalyser(); micAn.fftSize = 1024; src.connect(micAn);
     const node = new AudioWorkletNode(this.micCtx, 'pcm-capture'); src.connect(node);
     this.outGain = this.outCtx.createGain(); const outAn = this.outCtx.createAnalyser(); outAn.fftSize = 1024;
-    this.outGain.connect(outAn); outAn.connect(this.outCtx.destination);
+    // The examiner's voice is quiet at gain 1. Boost it AFTER the meter (so the on-screen levels are unchanged) and limit the peaks so loud moments cannot distort.
+    const boost = this.outCtx.createGain(); boost.gain.value = OUT_BOOST;
+    const limiter = this.outCtx.createDynamicsCompressor(); limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.1;
+    this.outGain.connect(outAn); outAn.connect(boost); boost.connect(limiter); limiter.connect(this.outCtx.destination);
     this.h.analysers(micAn, outAn);
     node.port.onmessage = e => {
       this.trackSpeech(new Int16Array(e.data));
