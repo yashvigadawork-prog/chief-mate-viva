@@ -1,4 +1,4 @@
-import { withKeys, TEXT_MODEL } from './keys';
+import { generate, type Task } from './ai';
 
 export type WebResult = { provider: string; text: string; sources: { title?: string; uri: string }[]; tried: string[] };
 type Hit = { title?: string; url: string; text: string };
@@ -8,13 +8,12 @@ const fromHits = (hits: Hit[], lead?: string) => hits.length
   ? { text: [lead, ...hits.map(h => `${h.title ?? h.url}: ${h.text}`)].filter(Boolean).join('\n').slice(0, 3500), sources: hits.map(h => ({ title: h.title, uri: h.url })) } : null;
 
 // Every service is optional: it is skipped if its key is not set. Order = priority.
-const PROVIDERS: { name: string; key?: string; run: (q: string, key: string) => Promise<{ text: string; sources: { title?: string; uri: string }[] } | null> }[] = [
-  { name: 'google-grounding', run: async q => {
-      const r = await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL,
-        contents: `Using Google Search, give a short factual answer, quoting the exact regulation, code or figure and where it comes from: ${q}`, config: { tools: [{ googleSearch: {} }], temperature: 0 } }));
+const PROVIDERS: { name: string; key?: string; run: (q: string, key: string, task: Task) => Promise<{ text: string; sources: { title?: string; uri: string }[] } | null> }[] = [
+  { name: 'google-grounding', run: async (q, _k, task) => {
+      const { text, raw: r } = await generate(task, { contents: `Using Google Search, give a short factual answer, quoting the exact regulation, code or figure and where it comes from: ${q}`, tools: [{ googleSearch: {} }], temperature: 0 });
       const gm: any = r.candidates?.[0]?.groundingMetadata;
       const sources = ((gm?.groundingChunks ?? []) as any[]).map(c => ({ title: c.web?.title, uri: c.web?.uri })).filter(s => s.uri);
-      return r.text && sources.length ? { text: r.text, sources } : null; } },
+      return text && sources.length ? { text, sources } : null; } },
   { name: 'tavily', key: process.env.TAVILY_API_KEY, run: async (q, k) => {
       const r = await fetch('https://api.tavily.com/search', { method: 'POST', signal: T(), headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ query: q, max_results: 4, include_answer: true }) });
       if (!r.ok) throw new Error(String(r.status)); const j = await r.json();
@@ -40,13 +39,13 @@ const PROVIDERS: { name: string; key?: string; run: (q: string, key: string) => 
 // A service that just failed is skipped for 10 minutes (Google grounding is often switched off on free keys).
 const downUntil = new Map<string, number>();
 
-export async function webSearch(query: string): Promise<WebResult | null> {
+export async function webSearch(query: string, task: Task = 'exam_search'): Promise<WebResult | null> {
   const tried: string[] = [];
   for (const p of PROVIDERS) {
     if (p.name !== 'google-grounding' && !p.key) continue;
     if ((downUntil.get(p.name) ?? 0) > Date.now()) { tried.push(`${p.name}: skipped (recently failed)`); continue; }
     try {
-      const r = await p.run(query, p.key ?? '');
+      const r = await p.run(query, p.key ?? '', task);
       if (r) { tried.push(`${p.name}: ok`); return { provider: p.name, ...r, tried }; }
       tried.push(`${p.name}: no results`);
     } catch (e: any) { downUntil.set(p.name, Date.now() + 10 * 60 * 1000); tried.push(`${p.name}: failed (${String(e?.message ?? e).slice(0, 60)})`); }

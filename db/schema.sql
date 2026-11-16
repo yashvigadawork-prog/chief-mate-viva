@@ -311,3 +311,7 @@ ALTER TABLE session_questions DROP CONSTRAINT IF EXISTS session_questions_sessio
 ALTER TABLE session_questions DROP CONSTRAINT IF EXISTS session_questions_session_ord_uniq;
 ALTER TABLE session_questions ADD CONSTRAINT session_questions_session_ord_uniq UNIQUE (session_id, ord) DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE hl_sessions ADD COLUMN IF NOT EXISTS rec_part int NOT NULL DEFAULT 0;
+
+-- Every model call's token use, by task (see AI_RULES.md). Also created on first use by src/lib/ai.ts.
+CREATE TABLE IF NOT EXISTS ai_usage (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), task text NOT NULL, model text, key_no int, session_id text,
+  input int, cached int, thinking int, output int, total int, ms int, ok boolean NOT NULL DEFAULT true, error text, note text);

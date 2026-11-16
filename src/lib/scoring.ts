@@ -1,6 +1,7 @@
 import { q, tx } from './db';
 import { retrieve } from './material';
-import { withKeys, TEXT_MODEL } from './keys';
+import { generate, type Task } from './ai';
+import { pool } from './pool';
 import { applyScore, decay, fresh, techMean, type Mastery, type MasteryCfg } from './mastery';
 
 type Cat = { key: string; tier: number; name: string; descriptor: string };
@@ -16,15 +17,7 @@ function parseJson(text: string): any | null {
   try { return JSON.parse(m[0]); } catch { return null; }
 }
 
-async function ask(prompt: string) {
-  return withKeys(async ai => {
-    const r = await ai.models.generateContent({
-      model: TEXT_MODEL, contents: prompt,
-      config: { temperature: 0.1 },
-    });
-    return { text: r.text ?? '' };
-  });
-}
+const ask = (prompt: string, task: Task, sessionId: string) => generate(task, { contents: prompt, temperature: 0.1, sessionId });
 
 const rubricText = (cats: Cat[], bands: Band[], anchors: any[]) =>
   `CATEGORIES (each scored 1-5, all equal weight):\n${cats.map(c => `- ${c.key}: ${c.name}. ${c.descriptor}`).join('\n')}\n` +
@@ -52,7 +45,7 @@ async function scoreQuestion(sq: any, turns: Turn[], cats: Cat[], bands: Band[],
     `Reply with ONLY JSON: {"basis":"material"|"web"|"mixed"|"insufficient","supporting_excerpt_ids":[ids],"missing":"what was missing if insufficient, else empty","scores":{${t1.map(c => `"${c.key}":{"score":1-5,"explanation":"...","evidence":["exact quote"]}`).join(',')}},"gaps":["specific technical gaps the examiner exposed"],"safety_errors":["any safety-critical mistake, else empty"]}`;
   let last: any = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await ask(prompt + (attempt ? `\n\nYour previous reply had quotes that were not word-for-word in the candidate's answer or invalid fields. Fix this.` : ''));
+    const r = await ask(prompt + (attempt ? `\n\nYour previous reply had quotes that were not word-for-word in the candidate's answer or invalid fields. Fix this.` : ''), 'exam_score_question', sq.session_id);
     const j = parseJson(r.text); if (!j?.scores) continue;
     const ids = new Set((sq.material as any[]).map(e => e.id));
     let basis = j.basis as string;
@@ -75,7 +68,7 @@ async function scoreQuestion(sq: any, turns: Turn[], cats: Cat[], bands: Band[],
   return last ?? { failed: true as const };
 }
 
-async function scoreSessionLevel(cats: Cat[], bands: Band[], anchors: any[], turns: Turn[], ctx: string) {
+async function scoreSessionLevel(cats: Cat[], bands: Band[], anchors: any[], turns: Turn[], ctx: string, sessionId: string) {
   const t2 = cats.filter(c => c.tier === 2);
   const transcript = turns.map(t => `[${new Date(t.ts).toISOString().slice(11, 19)}] ${t.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${t.text}`).join('\n');
   const prompt = `You are marking the HOLISTIC delivery of a whole Chief Mate Function 2 oral exam practice session (not individual answers). You only have a text transcript with timestamps: you cannot hear tone, so judge from wording, hesitation words, answer length, response to challenges and interruptions, and recovery after mistakes. Say when evidence is thin.\n\n${ctx}\n\nTRANSCRIPT:\n${transcript}\n\n${rubricText(t2, bands, anchors)}\n\n` +
@@ -83,7 +76,7 @@ async function scoreSessionLevel(cats: Cat[], bands: Band[], anchors: any[], tur
   const candText = turns.filter(t => t.role === 'candidate').map(t => t.text).join(' ');
   let out: any = {};
   for (let attempt = 0; attempt < 2; attempt++) {
-    const j = parseJson((await ask(prompt)).text); if (!j?.scores) continue;
+    const j = parseJson((await ask(prompt, 'exam_score_session', sessionId)).text); if (!j?.scores) continue;
     out = {}; let bad = 0;
     for (const c of t2) {
       const s = j.scores[c.key]; const score = Math.round(Number(s?.score));
@@ -119,13 +112,17 @@ export async function scoreSession(id: string): Promise<{ state: 'done' | 'runni
       return { state: 'done' };
     }
 
-    const results: any[] = [];
-    for (let i = 0; i < sqs.length; i += 6) // 6 at a time keeps a 12-question session inside the 5-minute function limit
-      results.push(...await Promise.all(sqs.slice(i, i + 6).map(sq =>
-        scoreQuestion(sq, turns.filter(t => t.session_question_id === sq.id), cats, bands, anchors, searches.filter(x => x.session_question_id === sq.id)))));
+    // Each question's result is saved the moment it exists, so a timeout or crash never makes us pay for the same marking twice (rule 5).
+    const cache: Record<string, any> = s.summary?.qcache ?? {};
+    const results = await pool(sqs, Number(process.env.SCORING_CONCURRENCY ?? 2), async sq => {
+      if (cache[sq.id]) return cache[sq.id];
+      const r = await scoreQuestion(sq, turns.filter(t => t.session_question_id === sq.id), cats, bands, anchors, searches.filter(x => x.session_question_id === sq.id));
+      if (r && !r.failed) await q(`UPDATE sessions SET summary = jsonb_set(COALESCE(summary,'{}'), ARRAY['qcache', $2::text], $3::jsonb) WHERE id=$1`, [id, String(sq.id), JSON.stringify(r)]);
+      return r;
+    });
     const seqNo = ((await q<any>(`SELECT COALESCE(max(completed_seq),0)+1 AS n FROM sessions`))[0]).n as number;
     const ctx = `Session: ${s.duration_min} min, ${sqs.length} main questions asked. Examiner correction nudges used: ${s.nudge_used}.`;
-    const sessionScores = await scoreSessionLevel(cats, bands, anchors, turns, ctx);
+    const sessionScores = await scoreSessionLevel(cats, bands, anchors, turns, ctx, id);
 
     // ----- mastery (in memory first, then one transaction) -----
     const steps: [string, unknown[]][] = [];

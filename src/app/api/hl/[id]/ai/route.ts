@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { q } from '@/lib/db';
 import { need } from '@/lib/hl';
-import { withKeys, TEXT_MODEL } from '@/lib/keys';
+import { generate } from '@/lib/ai';
 
 export const maxDuration = 120;
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -47,7 +47,7 @@ TRANSCRIPT (human-verified):
 ${t.text}
 Score each category 1-5 (5 excellent, 4 good with minor imprecision, 3 core understood but key specifics missing, 2 major gaps, 1 wrong/unsafe/no answer). Judge technical content only: do NOT penalise accent, nervousness or speaking style. For each category give the reference point you used (an id like p2 or a quoted regulation) and ONE quote copied exactly from the CANDIDATE lines (or "" if the candidate said nothing relevant).
 Reply with ONLY JSON: {"technical":{"score":1,"reference_point":"","quote":"","rationale":""},"judgement":{...},"safety":{...}}`;
-      let j: any = null; for (let i = 0; i < 2 && !j?.technical; i++) j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: 0.1 } }))).text ?? '');
+      let j: any = null; for (let i = 0; i < 2 && !j?.technical; i++) j = parse((await generate('hl_suggest', { contents: prompt, temperature: 0.1, sessionId: id })).text);
       if (!j) return NextResponse.json({ error: 'The AI did not return suggestions. Try again.' }, { status: 502 });
       await q(`DELETE FROM hl_ai WHERE session_id=$1 AND session_question_id=$2 AND decision='pending'`, [id, sq.id]);
       for (const k of ['technical', 'judgement', 'safety']) { const s = j[k]; if (!s) continue; const sc = Math.round(+s.score); if (!(sc >= 1 && sc <= 5)) continue;
@@ -59,7 +59,7 @@ Reply with ONLY JSON: {"technical":{"score":1,"reference_point":"","quote":"","r
 For each give a short rationale and ONE exact quote from the CANDIDATE lines.
 TRANSCRIPT:\n${t.text}
 Reply with ONLY JSON: {${cats.map((c: any) => `"${c.key}":{"score":1,"quote":"","rationale":""}`).join(',')}}`;
-      const j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: 0.1 } }))).text ?? '');
+      const j = parse((await generate('hl_suggest', { contents: prompt, temperature: 0.1, sessionId: id })).text);
       if (!j) return NextResponse.json({ error: 'The AI did not return an estimate. Try again.' }, { status: 502 });
       await q(`DELETE FROM hl_ai WHERE session_id=$1 AND session_question_id IS NULL AND decision='pending'`, [id]);
       for (const c of cats) { const s = j[c.key]; const sc = Math.round(+s?.score); if (!(sc >= 1 && sc <= 5)) continue; const ok = s.quote && norm(t.candidateText).includes(norm(String(s.quote)));

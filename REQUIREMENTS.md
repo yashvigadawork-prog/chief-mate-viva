@@ -20,6 +20,8 @@ Google Search grounding (the free-tier version, built into Gemini) is **refused 
 | R-06 | Search fallback with log, counter and warning | Partly tested | Tool, logging and counter work and now return real results. Warning level not tested at the threshold |
 | R-07 | Private access (passcode) | **Tested** | Wrong passcode refused; pages locked without it |
 | R-08 | Zero data hallucination | Partly tested | Unassessable questions are flagged, not scored (seen in a real run). Quote checking built, see R-44 |
+| R-11 | AI use rules: every text-model call through one wrapper, one model and thinking level per task, token use logged, marking saved per question, marking calls limited to what the free tier allows, rules enforced by a test (see AI_RULES.md) | **Tested** (16 Nov, real models and database): models chosen per task, thinking override read, tokens logged, 45 tests pass | The marking test script exists and ran on 2 cases; it needs 15+ cases before any thinking or model change. Live voice token logging is untested until a real viva ends. The live site still uses the Lite model for VOYAGE and the strong model for exam tasks only after this is deployed |
+| R-12 | Viva survives a phone lock: screen kept awake, audio and microphone restart on return, voice connection pauses after 45 s hidden and resumes, a reloaded page restores the saved transcript and carries on instead of restarting | **Not tested on a phone.** Code written, type-checked and covered by build only | Needs a real phone test: lock mid-answer, unlock; lock for over a minute; reload the page mid-exam |
 
 ## Look and feel
 | ID | Requirement | Status |

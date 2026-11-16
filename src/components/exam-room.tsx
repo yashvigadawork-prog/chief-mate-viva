@@ -50,7 +50,7 @@ function Waveform({ analysers, speaker }: { analysers: React.RefObject<{ mic?: A
   return <canvas ref={ref} className="h-24 w-full" aria-hidden />;
 }
 
-export function ExamRoom({ id, mode, durationMin }: { id: string; mode: 'minimal' | 'full'; durationMin: number }) {
+export function ExamRoom({ id, mode, durationMin, savedLines = 0 }: { id: string; mode: 'minimal' | 'full'; durationMin: number; savedLines?: number }) {
   const router = useRouter();
   const [phase, setPhase] = useState<'ready' | 'live' | 'ending'>('ready');
   const [speaker, setSpeaker] = useState<Speaker>('examiner');
@@ -73,7 +73,7 @@ export function ExamRoom({ id, mode, durationMin }: { id: string; mode: 'minimal
     setError(''); t0.current = Date.now();
     const e = new LiveExam(id, durationMin, {
       onSpeaker: setSpeaker, onLines: setLines, onTopic: t => setTopic(t), onStatus: setStatus,
-      onError: setError, analysers: (mic, out) => { an.current = { mic, out }; },
+      onError: setError, onResumed: ms => { t0.current = ms; }, analysers: (mic, out) => { an.current = { mic, out }; },
       onEnd: () => { setPhase('ending'); router.push(`/report/${id}`); },
     });
     exam.current = e;
@@ -90,10 +90,12 @@ export function ExamRoom({ id, mode, durationMin }: { id: string; mode: 'minimal
     return (
       <main className="mx-auto grid min-h-screen max-w-md place-items-center px-6 text-center">
         <div>
-          <h1 className="text-xl font-medium text-[#d5d8dc]">Examination room</h1>
-          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">Quiet room, headphones on. The examiner starts as soon as you enter. {durationMin} minutes. The browser will ask for your microphone.</p>
+          <h1 className="text-xl font-medium text-[#d5d8dc]">{savedLines ? 'Resume the examination' : 'Examination room'}</h1>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{savedLines
+            ? `Your exam is still open and ${savedLines} lines are saved. The examiner will carry on from where you stopped. Keep the screen on.`
+            : `Quiet room, headphones on. The examiner starts as soon as you enter. ${durationMin} minutes. The browser will ask for your microphone.`}</p>
           {error && <p role="alert" className="mt-4 text-sm text-[#d49a9a]">{error}</p>}
-          <button onClick={begin} className="mt-8 min-h-12 rounded-md border border-[#3a3e45] px-8 text-sm tracking-wide text-[#d5d8dc] transition-colors hover:bg-[#17191d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b9099]">Enter the room</button>
+          <button onClick={begin} className="mt-8 min-h-12 rounded-md border border-[#3a3e45] px-8 text-sm tracking-wide text-[#d5d8dc] transition-colors hover:bg-[#17191d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b9099]">{savedLines ? 'Resume' : 'Enter the room'}</button>
         </div>
       </main>
     );

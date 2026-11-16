@@ -1,5 +1,5 @@
 import { q } from '../db';
-import { withKeys, TEXT_MODEL } from '../keys';
+import { generate } from '../ai';
 import { webSearch } from '../websearch';
 import { companyKey, logEvent } from './core';
 import { evaluate, type Prefs } from './prefs';
@@ -10,7 +10,7 @@ export { host };
 
 type QR = { id: string; criterion: string; query: string; provider: string | null; text: string; sources: { title?: string; uri: string }[] };
 export async function runQueries(queries: Record<string, string>): Promise<QR[]> {
-  return Promise.all(Object.entries(queries).map(async ([criterion, query], i) => { const r = await webSearch(query); return { id: `Q${i + 1}`, criterion, query, provider: r?.provider ?? null, text: r?.text ?? '', sources: r?.sources ?? [] }; }));
+  return Promise.all(Object.entries(queries).map(async ([criterion, query], i) => { const r = await webSearch(query, 'voyage_search'); return { id: `Q${i + 1}`, criterion, query, provider: r?.provider ?? null, text: r?.text ?? '', sources: r?.sources ?? [] }; }));
 }
 
 // Researches one company on Warren's four criteria. Every finding must cite a search result; no ratings or weights are invented.
@@ -29,7 +29,7 @@ Return ONLY JSON:
 "tier":{"value":"1|2|3|null","status":"supported|provisional|insufficient","reason":"","missing":[""]},
 "facts":{"pay_min":null,"pay_currency":null,"contract_months":null,"leave_ratio":null,"avg_age":null,"flags":[],"trading_areas":[]}}
 Rules: each finding needs a src id. "type": independently_verified = from an independent report or regulator/industry body; company_claim = from the company itself; seafarer_anecdote = from seafarer comments. Put a number or date only if the text states it. "facts" fields only if explicitly stated for this company, else null/[] . Tier meaning (no numeric scoring): 1 = strong evidence across the criteria for a third-party manager; 2 = good or mixed evidence; 3 = owner-operator with its own fleet (may recruit slower). If the evidence is thin say "provisional" or "insufficient" and value may be null. List what is missing.`;
-  let j: any = null; for (let i = 0; i < 2 && !j?.criteria; i++) j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: 0.1 } }))).text ?? '');
+  let j: any = null; for (let i = 0; i < 2 && !j?.criteria; i++) j = parse((await generate('voyage_research', { contents: prompt, temperature: 0.1 })).text);
   if (!j?.criteria) return { ok: false as const, error: 'The research step did not return a usable result. Try again.' };
   const byId = Object.fromEntries(res.map(r => [r.id, r])); const valid = (s?: string[]) => (s ?? []).filter(x => byId[x]);
   const criteria: any = {}; for (const k of ['pay', 'safety', 'stability', 'welfare']) { const x = j.criteria[k] ?? {};
@@ -59,7 +59,7 @@ export async function findCompanies() {
   const prompt = `From ONLY the search results below, list shipping companies (ship managers, shipowners or operators of bulk carriers or container ships) that are named in them. Do not add any company that is not named in the text. Exclude these already-known names: ${existing.map(e => e.name).join(', ')}.
 ${res.map(r => `[${r.id}] results:\n${r.text.slice(0, 2600)}\nURLs: ${r.sources.map(s => s.uri).join(' ')}`).join('\n\n')}
 Return ONLY JSON: {"companies":[{"name":"","website":null,"why":"one line quoting what the source says about them","src":["Q1"]}]} (up to 30). website only if it appears in the text.`;
-  const j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: 0.1 } }))).text ?? ''); if (!j?.companies) return { ok: false as const, error: 'Could not read the search results. Try again.' };
+  const j = parse((await generate('voyage_discover', { contents: prompt, temperature: 0.1 })).text); if (!j?.companies) return { ok: false as const, error: 'Could not read the search results. Try again.' };
   const byId = Object.fromEntries(res.map(r => [r.id, r])); let added = 0, dup = 0; const out: any[] = [];
   for (const x of j.companies) { const name = String(x.name ?? '').trim(); const srcs = (x.src ?? []).filter((s: string) => byId[s]).flatMap((s: string) => byId[s].sources.slice(0, 2)); if (!name || !srcs.length || name.length > 80) continue; const k = companyKey(name); if (!k) continue;
     if ((await q(`SELECT 1 FROM voyage_companies WHERE name_key=$1`, [k])).length || (await q(`SELECT 1 FROM voyage_candidates WHERE name_key=$1`, [k])).length) { dup++; continue; }

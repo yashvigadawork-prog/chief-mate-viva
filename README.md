@@ -8,6 +8,7 @@ Copy `.env.example` to `.env.local` and fill it in. On Vercel the same names go 
 - `DATABASE_URL` Neon connection string
 - `APP_PASSCODE`, `AUTH_SECRET` the login passcode and a long random string
 - `GEMINI_API_KEY_1..3` tried in order
+- AI use is governed by [AI_RULES.md](AI_RULES.md) (one door for model calls, per-task models, usage log). Optional: `GEMINI_EXAM_TEXT_MODEL`, `AI_THINKING_<TASK>`, `SCORING_CONCURRENCY`
 - `TAVILY_API_KEY`, `EXA_API_KEY`, `TINYFISH_API_KEY`, `SERPER_API_KEY`, `SERPAPI_API_KEY` web-search backups, all optional
 
 ## Commands

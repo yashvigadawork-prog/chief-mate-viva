@@ -1,7 +1,7 @@
 import { q } from './db';
 import { retrieve } from './material';
 import { webSearch } from './websearch';
-import { withKeys, TEXT_MODEL } from './keys';
+import { generate } from './ai';
 
 type Src = { id: string; kind: 'material' | 'web'; label: string; text: string };
 const parse = (t: string) => { const m = t.match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } };
@@ -32,7 +32,7 @@ Reply with ONLY JSON:
 {"insufficient":false,"model_answer":[{"text":"...","src":["M1"]}],"essential_points":[{"text":"...","src":["M1"]}],"regulations":[{"text":"regulation/code/convention and what it requires","src":["M2"]}],"technical_details":[{"text":"...","src":["M1"]}],"common_mistakes":[{"text":"...","src":["M1"]}],"follow_ups":[{"text":"...","targets":[0]}],"marking_guidance":{"technical":"what earns each score for technical accuracy and code citing","judgement":"what earns each score for practical judgement","safety":"what earns each score for safety and risk recognition"},"performance_indicators":["..."]}`;
   let j: any = null;
   for (let a = 0; a < 2 && !j?.essential_points; a++)
-    j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: 0.1 } }))).text ?? '');
+    j = parse((await generate('hl_pack', { contents: prompt, temperature: 0.1 })).text);
   if (!j) throw new Error('The drafting step did not return a usable pack. Try again.');
   const ids = new Set(srcs.map(s => s.id));
   const clean = (arr: any[]) => (arr ?? []).map(x => ({ text: String(x.text ?? '').trim(), src: (x.src ?? []).filter((s: string) => ids.has(s)) })).filter(x => x.text && x.src.length);

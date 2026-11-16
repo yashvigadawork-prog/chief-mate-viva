@@ -1,5 +1,5 @@
 import { q } from '../db';
-import { withKeys, TEXT_MODEL } from '../keys';
+import { generate } from '../ai';
 import { problems } from './checks';
 import { fill, greetName, splitSubject, templateFor, type TplKey } from './template';
 export { problems };
@@ -39,7 +39,7 @@ Rules: use only the chosen fact. Add no detail, number, name or claim that is no
 ${avoid ? `Write a different sentence from this one, and use a different fact if you can: "${avoid}"\n` : ''}Reply ONLY JSON: {"fact":"<copy the chosen fact exactly as listed>","line":""}`;
   for (let i = 0; i < 2; i++) { // one retry: the model sometimes returns an unusable answer
     try {
-      const j = parse((await withKeys(ai => ai.models.generateContent({ model: TEXT_MODEL, contents: prompt, config: { temperature: avoid ? 0.9 : 0.3 } }))).text ?? '');
+      const j = parse((await generate('voyage_line', { contents: prompt, temperature: avoid ? 0.9 : 0.3 })).text);
       const line = String(j?.line ?? '').trim(); const f = facts.find(x => norm(x.claim) === norm(String(j?.fact ?? '')));
       const shared = f ? [...stems(line)].some(w => stems(f.claim).has(w)) : false;
       // Digits are rejected: a number in this line would be a claim nobody checked.

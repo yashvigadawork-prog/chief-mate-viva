@@ -3,6 +3,8 @@ import { GoogleGenAI, Modality } from '@google/genai';
 
 import { ConnGuard } from './conn-guard';
 
+const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+const HIDDEN_PAUSE_MS = 45_000; // screen off for this long: close the voice connection instead of paying for silence; it resumes on return
 const OUT_BOOST = 3; // about +9.5 dB on the examiner's voice
 
 export type Speaker = 'examiner' | 'candidate';
@@ -14,6 +16,7 @@ export type Handlers = {
   onStatus: (s: string) => void;
   onEnd: (why: 'finished' | 'time' | 'stopped') => void;
   onError: (msg: string) => void;
+  onResumed?: (examStartedAt: number) => void; // the page reloaded mid-exam; the saved transcript was restored
   analysers: (mic: AnalyserNode, out: AnalyserNode) => void;
 };
 
@@ -31,17 +34,19 @@ export class LiveExam {
   private lines: Line[] = []; private seq = 0; private unsent: Line[] = []; private cur: Line | null = null;
   private ord = 0; private pendingKind: string | null = null; private stopped = false; private reconnects = 0;
   private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
-  private guard = new ConnGuard(); private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+  private guard = new ConnGuard(); private micAn!: AnalyserNode; private pcmNode!: AudioWorkletNode; private wake: any = null;
+  private resumed = false; private paused = false; private reconnectPending = false; private hiddenTimer: any = null; private usage = { n: 0, prompt: 0, response: 0, total: 0, max: 0, last: null as any };
+   private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
 
   constructor(private sessionId: string, private durationMin: number, private h: Handlers) {}
 
   async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    this.stream = await navigator.mediaDevices.getUserMedia(MIC);
     this.micCtx = new AudioContext(); this.outCtx = new AudioContext({ sampleRate: 24000 });
     await this.micCtx.audioWorklet.addModule('/worklets/pcm-capture.js');
     const src = this.micCtx.createMediaStreamSource(this.stream);
     const micAn = this.micCtx.createAnalyser(); micAn.fftSize = 1024; src.connect(micAn);
-    const node = new AudioWorkletNode(this.micCtx, 'pcm-capture'); src.connect(node);
+    const node = new AudioWorkletNode(this.micCtx, 'pcm-capture'); src.connect(node); this.micAn = micAn; this.pcmNode = node;
     this.outGain = this.outCtx.createGain(); const outAn = this.outCtx.createAnalyser(); outAn.fftSize = 1024;
     // The examiner's voice is quiet at gain 1. Boost it AFTER the meter (so the on-screen levels are unchanged) and limit the peaks so loud moments cannot distort.
     const boost = this.outCtx.createGain(); boost.gain.value = OUT_BOOST;
@@ -53,8 +58,40 @@ export class LiveExam {
       if (this.session && !this.micMuted) { try { this.session.sendRealtimeInput({ audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } }); } catch {} }
     };
     this.timers.push(setInterval(() => this.tick(), 500), setInterval(() => this.flushToServer(), 4000));
-    window.addEventListener('pagehide', this.beacon);
+    window.addEventListener('pagehide', this.beacon); document.addEventListener('visibilitychange', this.onVis);
+    await this.lockScreen();
     await this.connect();
+  }
+
+  // ---------- phone lock, tab switches and reloads ----------
+  private async lockScreen() { try { this.wake = await (navigator as any).wakeLock?.request('screen'); } catch { /* unsupported or refused: fine */ } }
+  private onVis = () => {
+    if (this.stopped) return;
+    if (document.visibilityState === 'hidden') { this.flushCur(); this.flushToServer(); this.hiddenTimer = setTimeout(() => this.pause(), HIDDEN_PAUSE_MS); return; }
+    clearTimeout(this.hiddenTimer); this.wakeUp();
+  };
+  private pause() {
+    if (this.stopped || this.paused) return; this.paused = true; this.h.onStatus('Paused while the screen was off');
+    const old = this.session; this.session = null; try { old?.close?.(); } catch {}
+  }
+  private async wakeUp() {
+    await this.lockScreen();
+    try { await this.outCtx.resume(); await this.micCtx.resume(); } catch {}
+    if (this.stream.getAudioTracks().every(t => t.readyState === 'ended')) { // the phone took the microphone away
+      try { this.stream = await navigator.mediaDevices.getUserMedia(MIC); const src = this.micCtx.createMediaStreamSource(this.stream); src.connect(this.micAn); src.connect(this.pcmNode); }
+      catch { this.h.onError('The microphone stopped when the screen turned off. Press End exam, then enter again and allow the microphone. Your answers so far are saved.'); return; }
+    }
+    if (this.paused || (!this.session && !this.reconnectPending)) { this.paused = false; this.connect(); }
+  }
+  private hydrate(r: { turns: Line[]; startedAt: string; asked: number }) {
+    this.lines = r.turns; this.seq = Math.max(0, ...r.turns.map(t => t.seq)); this.ord = r.asked; this.startedAt = new Date(r.startedAt).getTime(); this.resumed = true;
+    this.h.onLines([...this.lines]); this.h.onResumed?.(this.startedAt);
+  }
+  private recap() {
+    const said = this.lines.map(l => `${l.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${l.text}`).join('\n').slice(-12000);
+    return this.resumed
+      ? `[[SYSTEM]] The candidate's phone locked and the exam page reloaded. The exam is ALREADY in progress: do not greet again, do not restart, and do not ask question 1 again. ${this.ord} main question${this.ord === 1 ? ' has' : 's have'} been asked so far. Transcript so far:\n${said}\nContinue from exactly where it stopped. If the candidate had not finished answering, say one short line telling them to carry on; otherwise ask your next follow-up, or call start_question with index ${this.ord + 1}.`
+      : `[[SYSTEM]] The connection dropped and was restored. Transcript so far:\n${said}\nContinue the exam from where it stopped. Do not repeat what was already said.`;
   }
 
   // ---------- connection (with recovery) ----------
@@ -69,6 +106,8 @@ export class LiveExam {
       if (a === 2) return this.fail(tok.error ?? 'Could not get a voice token');
       await new Promise(r => setTimeout(r, 1500));
     }
+    this.reconnectPending = false;
+    if (tok.resume && !this.lines.length && !this.resumed) this.hydrate(tok.resume); // the page was reloaded mid-exam: take back what was already said
     const ai = new GoogleGenAI({ apiKey: tok.token, httpOptions: { apiVersion: 'v1beta' } });
     try {
       const session = await ai.live.connect({
@@ -83,19 +122,20 @@ export class LiveExam {
       });
       if (!this.guard.live(g) || this.stopped) { try { session.close(); } catch {} return; } // a newer attempt took over while this one was connecting
       this.session = session;
-      const first = this.reconnects === 0;
+      const first = this.reconnects === 0 && !this.resumed;
       if (first) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate is seated and the exam begins now.' }] }], turnComplete: true });
-      else if (!this.handle) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The connection dropped and was restored. Transcript so far:\n' + this.lines.map(l => `${l.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${l.text}`).join('\n').slice(-12000) + '\nContinue the exam from where it stopped. Do not repeat what was already said.' }] }], turnComplete: true });
+      else if (this.resumed || !this.handle) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: this.recap() }] }], turnComplete: true }); this.resumed = false; }
     } catch (e: any) { return this.onDrop(String(e?.message ?? e), g); }
   }
   private async onDrop(why: string, g: number) {
-    if (this.stopped || !this.guard.firstDrop(g)) return;
+    if (this.stopped || this.paused || !this.guard.firstDrop(g)) return;
     const old = this.session; this.session = null; try { old?.close?.(); } catch {} // never leave the old connection talking
     if (++this.reconnects > 6) return this.fail((/quota/i.test(why) ? 'Google says the Gemini quota is used up. Check the plan and billing in Google AI Studio, or try again later. ' : '') + 'The connection kept dropping (' + why + '). Your transcript so far is saved.');
     if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 2); // try the next key
     this.handle = this.reconnects > 2 ? null : this.handle; // stale handle -> start clean with a recap
+    this.reconnectPending = true;
     await new Promise(r => setTimeout(r, 1200 * this.reconnects));
-    if (!this.stopped) this.connect();
+    if (!this.stopped && !this.paused) this.connect();
   }
   private fail(msg: string) { this.h.onError(msg); this.flushToServer(); }
 
@@ -103,6 +143,7 @@ export class LiveExam {
   private async onMessage(m: any) {
     if (m.sessionResumptionUpdate?.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) setTimeout(() => { if (!this.stopped) { this.session?.close?.(); } }, 500);
+    if (m.usageMetadata) { const u = m.usageMetadata, t = this.usage; t.n++; t.prompt += u.promptTokenCount ?? 0; t.response += u.responseTokenCount ?? 0; t.total += u.totalTokenCount ?? 0; t.max = Math.max(t.max, u.totalTokenCount ?? 0); t.last = u; }
     const sc = m.serverContent;
     if (sc) {
       if (sc.interrupted) this.stopPlayback();
@@ -182,8 +223,10 @@ export class LiveExam {
 
   async finish(why: 'finished' | 'time' | 'stopped') {
     if (this.stopped) return; this.stopped = true;
-    this.timers.forEach(clearInterval); window.removeEventListener('pagehide', this.beacon);
+    this.timers.forEach(clearInterval); clearTimeout(this.hiddenTimer); window.removeEventListener('pagehide', this.beacon); document.removeEventListener('visibilitychange', this.onVis);
+    try { this.wake?.release?.(); } catch {}
     this.flushCur(); await this.flushToServer();
+    if (this.usage.n) await post(`/api/sessions/${this.sessionId}/usage`, this.usage).catch(() => {});
     try { this.session?.close(); } catch {}
     this.stream?.getTracks().forEach(t => t.stop()); this.stopPlayback();
     this.micCtx?.close(); this.outCtx?.close();
