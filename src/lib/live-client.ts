@@ -1,6 +1,8 @@
 'use client';
 import { GoogleGenAI, Modality } from '@google/genai';
 
+import { ConnGuard } from './conn-guard';
+
 const OUT_BOOST = 3; // about +9.5 dB on the examiner's voice
 
 export type Speaker = 'examiner' | 'candidate';
@@ -29,7 +31,7 @@ export class LiveExam {
   private lines: Line[] = []; private seq = 0; private unsent: Line[] = []; private cur: Line | null = null;
   private ord = 0; private pendingKind: string | null = null; private stopped = false; private reconnects = 0;
   private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
-  private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+  private guard = new ConnGuard(); private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
 
   constructor(private sessionId: string, private durationMin: number, private h: Handlers) {}
 
@@ -57,6 +59,7 @@ export class LiveExam {
 
   // ---------- connection (with recovery) ----------
   private async connect(): Promise<void> {
+    const g = this.guard.next(); // from here on, events from any older connection are ignored
     this.h.onStatus(this.reconnects ? 'Reconnecting…' : 'Connecting…');
     let tok: any;
     for (let a = 0; a < 3; a++) {
@@ -68,25 +71,27 @@ export class LiveExam {
     }
     const ai = new GoogleGenAI({ apiKey: tok.token, httpOptions: { apiVersion: 'v1beta' } });
     try {
-      this.session = await ai.live.connect({
+      const session = await ai.live.connect({
         model: tok.model,
         config: { responseModalities: [Modality.AUDIO], sessionResumption: this.handle ? { handle: this.handle } : {} } as any,
         callbacks: {
-          onopen: () => { this.h.onStatus('Live'); },
-          onmessage: (m: any) => this.onMessage(m),
-          onerror: (e: any) => this.onDrop(String(e?.message ?? 'connection error')),
-          onclose: (e: any) => this.onDrop(String(e?.reason ?? 'closed')),
+          onopen: () => { if (this.guard.live(g)) this.h.onStatus('Live'); },
+          onmessage: (m: any) => { if (this.guard.live(g)) this.onMessage(m); },
+          onerror: (e: any) => this.onDrop(String(e?.message ?? 'connection error'), g),
+          onclose: (e: any) => this.onDrop(String(e?.reason ?? 'closed'), g),
         },
       });
+      if (!this.guard.live(g) || this.stopped) { try { session.close(); } catch {} return; } // a newer attempt took over while this one was connecting
+      this.session = session;
       const first = this.reconnects === 0;
       if (first) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate is seated and the exam begins now.' }] }], turnComplete: true });
       else if (!this.handle) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The connection dropped and was restored. Transcript so far:\n' + this.lines.map(l => `${l.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${l.text}`).join('\n').slice(-12000) + '\nContinue the exam from where it stopped. Do not repeat what was already said.' }] }], turnComplete: true });
-    } catch (e: any) { return this.onDrop(String(e?.message ?? e)); }
+    } catch (e: any) { return this.onDrop(String(e?.message ?? e), g); }
   }
-  private async onDrop(why: string) {
-    if (this.stopped) return;
-    this.session = null;
-    if (++this.reconnects > 6) return this.fail('The connection kept dropping (' + why + '). Your transcript so far is saved.');
+  private async onDrop(why: string, g: number) {
+    if (this.stopped || !this.guard.firstDrop(g)) return;
+    const old = this.session; this.session = null; try { old?.close?.(); } catch {} // never leave the old connection talking
+    if (++this.reconnects > 6) return this.fail((/quota/i.test(why) ? 'Google says the Gemini quota is used up. Check the plan and billing in Google AI Studio, or try again later. ' : '') + 'The connection kept dropping (' + why + '). Your transcript so far is saved.');
     if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 2); // try the next key
     this.handle = this.reconnects > 2 ? null : this.handle; // stale handle -> start clean with a recap
     await new Promise(r => setTimeout(r, 1200 * this.reconnects));
