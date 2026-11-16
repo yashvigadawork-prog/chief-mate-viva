@@ -1,27 +1,33 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Check, Circle, FileText, Loader2, Mail } from 'lucide-react';
+import { FileText, Loader2, Mail } from 'lucide-react';
 import { vget, vpost } from './api';
+import { DEFAULTS, TPL_KEYS, TPL_LABEL, templateFor } from '@/lib/voyage/template';
 
 export function SetupView() {
   const sp = useSearchParams(); const [d, setD] = useState<any>(null); const [p, setP] = useState<any>({}); const [pr, setPr] = useState<any>({}); const [msg, setMsg] = useState(sp.get('gmail') ? `Gmail: ${sp.get('gmail')}` : ''); const [res, setRes] = useState<any>(null); const [busy, setBusy] = useState('');
   const load = useCallback(async () => { const r = await vget('settings'); if (r.ok) { setD(r.j); setP(r.j.profile); setPr({ ...r.j.prefs, avoid_companies: (r.j.prefs.avoid_companies ?? []).join(', '), avoid_flags: (r.j.prefs.avoid_flags ?? []).join(', '), avoid_locations: (r.j.prefs.avoid_locations ?? []).join(', ') }); } }, []); useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (d) { const h = window.location.hash.slice(1); if (h) document.getElementById(h)?.scrollIntoView(); } }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <p className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Loading…</p>;
   const uploadCv = async (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (!f) return; setBusy('cv'); const fd = new FormData(); fd.append('file', f); const r = await fetch('/api/voyage/cv', { method: 'POST', body: fd }); const j = await r.json(); setMsg(r.ok ? `CV saved as version ${j.version}. The same file will be attached to every email.` : j.error); setBusy(''); e.target.value = ''; load(); };
   const F = ({ k, l, t = 'text', ph }: { k: string; l: string; t?: string; ph?: string }) => <label className="text-sm font-bold">{l}<input type={t} value={pr[k] ?? ''} placeholder={ph ?? 'not set'} onChange={e => setPr({ ...pr, [k]: e.target.value })} /></label>;
   const g = d.gmail;
-  const steps: [string, boolean, string, boolean?][] = [['VOYAGE password', true, '#password'], ['Your name and contact', !!(p.full_name && (p.email || p.phone)), '#profile'], ['Facts for emails', !!p.facts?.trim(), '#profile'], ['CV uploaded', !!d.cv, '#cv'], ['Gmail connected', !!g.connected, '#gmail'], ['Hunter key (finds emails)', !!d.usage.hunter.configured, '#services', true]];
   return (
     <div className="space-y-6"><h1 className="text-4xl">Setup</h1>{msg && <p role="status" className="v-card p-3 text-sm font-semibold">{msg}</p>}
-      <section className="v-card p-5"><h2 className="text-2xl">Checklist</h2><p className="text-sm text-[#4c7a94]">{steps.filter(x => x[1]).length} of {steps.length} done. Hunter is optional.</p>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">{steps.map(([l, ok, href, opt]) => <li key={l as string}><a href={href as string} className="flex items-center gap-2 rounded-2xl border border-[#cfe8f3] p-3 text-sm font-bold hover:bg-[#eaf7fd]">{ok ? <Check className="size-5 text-[#0a7f6c]" /> : <Circle className="size-5 text-[#9bb7c8]" />}{l as string}{!ok && opt ? <span className="ml-auto text-xs font-normal text-[#4c7a94]">optional</span> : null}</a></li>)}</ul></section>
       <h2 className="pt-2 text-sm font-extrabold uppercase tracking-wide text-[#4c7a94]">You</h2>
 
-      <section id="profile" className="v-card scroll-mt-4 p-5"><h2 className="text-2xl">Your profile</h2>        <div className="mt-3 grid gap-3 sm:grid-cols-2">{[['full_name', 'Full name (as in emails)'], ['phone', 'Phone / WhatsApp'], ['email', 'Contact email'], ['cdc_status', 'CDC status (only what you confirm)']].map(([k, l]) => <label key={k} className="text-sm font-bold">{l}<input value={p[k] ?? ''} onChange={e => setP({ ...p, [k]: e.target.value })} /></label>)}<label className="text-sm font-bold sm:col-span-2">Signature title line<input value={p.signature_title ?? ''} onChange={e => setP({ ...p, signature_title: e.target.value })} placeholder="Second Officer | CoC No. ... | INDOS ..." /></label>
-          <label className="text-sm font-bold sm:col-span-2">What emails may say about you (one fact per line)<textarea rows={14} value={p.facts ?? ''} onChange={e => setP({ ...p, facts: e.target.value })} /><span className="mt-1 block text-xs font-normal text-[#4c7a94]">Emails and LinkedIn notes use ONLY these lines. Put [Company name] at the start of a line to use it only when writing to that company. Check every line against your CV.</span></label>
-          <label className="text-sm font-bold sm:col-span-2">How you write (paste your own emails)<textarea rows={8} value={p.voice ?? ''} onChange={e => setP({ ...p, voice: e.target.value })} /><span className="mt-1 block text-xs font-normal text-[#4c7a94]">Drafts copy the tone and length, not the content.</span></label></div>
+      <section id="profile" className="v-card scroll-mt-4 p-5"><h2 className="text-2xl">Your profile</h2>        <div className="mt-3 grid gap-3 sm:grid-cols-2">{[['full_name', 'Full name (as in emails)'], ['phone', 'Phone / WhatsApp'], ['email', 'Contact email'], ['cdc_status', 'CDC status (only what you confirm)']].map(([k, l]) => <label key={k} className="text-sm font-bold">{l}<input value={p[k] ?? ''} onChange={e => setP({ ...p, [k]: e.target.value })} /></label>)}
+          
+          </div>
         <button className="v-btn mt-3" onClick={async () => { const r = await vpost('settings', { profile: p }); setMsg(r.ok ? 'Profile saved.' : r.j.error); }}>Save profile</button></section>
+
+      <section id="templates" className="v-card scroll-mt-4 p-5"><h2 className="text-2xl">Message templates</h2>
+        <p className="mt-1 text-sm text-[#4c7a94]">Every email and LinkedIn message is these words, exactly. Only the placeholders in curly brackets change. Edit anything you like, then save.</p>
+        <ul className="mt-2 space-y-1 text-xs text-[#4c7a94]"><li><b>{'{Name}'}</b> the contact&apos;s first name, or &quot;Crewing Team&quot; if nobody is named</li><li><b>{'{Company}'}</b> the company name</li><li><b>{'{Anglo-Eastern}'}</b> becomes &quot;Anglo-Eastern&quot;, or &quot;your company&quot; when you write to Anglo-Eastern itself</li><li><b>{'{Company line}'}</b> one warm sentence about the company, written from its researched facts (first email only). You see its source in the draft. If there is no solid fact, it says you would value the opportunity to grow with them.</li></ul>
+        <div className="mt-3 space-y-4">{TPL_KEYS.map(k => <label key={k} className="block text-sm font-bold">{TPL_LABEL[k]}<textarea className="font-normal" rows={k === 'tpl_initial' ? 22 : k === 'tpl_linkedin' ? 5 : 9} value={templateFor(p, k)} onChange={e => setP({ ...p, [k]: e.target.value })} />
+          <button type="button" className="mt-1 text-xs font-bold underline" onClick={() => setP({ ...p, [k]: '' })} disabled={templateFor(p, k) === DEFAULTS[k]}>Restore the original</button></label>)}</div>
+        <button className="v-btn mt-3" onClick={async () => { const r = await vpost('settings', { profile: p }); setMsg(r.ok ? 'Templates saved.' : r.j.error); load(); }}>Save templates</button></section>
 
       <section id="cv" className="v-card scroll-mt-4 p-5"><h2 className="flex items-center gap-2 text-2xl"><FileText className="size-6 text-[#0fb5ae]" />CV</h2>
         {d.cv ? <p className="mt-2 text-sm"><b>{d.cv.filename}</b> · version {d.cv.version} · uploaded {new Date(d.cv.uploaded_at).toLocaleString('en-IN')} · {(d.cv.bytes / 1024).toFixed(0)} KB · <a className="underline font-bold" href="/api/voyage/cv" target="_blank">open</a><br /><span className="text-xs text-[#4c7a94]">Fingerprint {d.cv.sha256.slice(0, 16)}… The file is stored unchanged and attached as is.</span></p> : <p className="mt-2 text-sm font-bold text-[#c1452b]">No CV uploaded. Emails cannot be sent without it.</p>}

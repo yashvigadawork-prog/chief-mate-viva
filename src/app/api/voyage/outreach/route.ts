@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { checkMilestones, gate, logEvent, setStatus } from '@/lib/voyage/core';
-import { draftEmail, draftLinkedIn, loadProfile, problems } from '@/lib/voyage/draft';
+import { companyLineFor, draftEmail, draftLinkedIn, problems } from '@/lib/voyage/draft';
+import { PLACEHOLDER } from '@/lib/voyage/checks';
 import * as gmail from '@/lib/voyage/gmail';
 
 export const maxDuration = 120;
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
   try {
     if (b.action === 'draft_email') { const r = await draftEmail(b.companyId, b.contactId ?? null, b.type ?? 'initial'); if (!r.ok) return NextResponse.json(r, { status: 422 });
       const [m] = await q<any>(`INSERT INTO voyage_messages(company_id,contact_id,channel,type,to_email,subject,draft,final_body,status) VALUES ($1,$2,'email',$3,$4,$5,$6,$6,'draft') RETURNING id`, [b.companyId, b.contactId ?? null, b.type ?? 'initial', r.toEmail, r.subject, r.body]); return NextResponse.json({ ...r, messageId: m.id }); }
+    if (b.action === 'company_line') return NextResponse.json({ ok: true, ...(await companyLineFor(b.companyId, b.avoid)) });
     if (b.action === 'draft_linkedin') { const r = await draftLinkedIn(b.companyId, b.contactId ?? null); if (!r.ok) return NextResponse.json(r, { status: 422 });
       const [m] = await q<any>(`INSERT INTO voyage_messages(company_id,contact_id,channel,type,draft,final_body,status) VALUES ($1,$2,'linkedin',$3,$4,$4,'draft') RETURNING id`, [b.companyId, b.contactId ?? null, b.type ?? 'initial', r.message]); return NextResponse.json({ ...r, messageId: m.id }); }
     if (b.action === 'save_draft') { await q(`UPDATE voyage_messages SET subject=$2, final_body=$3, to_email=$4, contact_id=$5 WHERE id=$1 AND status='draft'`, [b.id, b.subject ?? null, b.body, b.toEmail ?? null, b.contactId ?? null]); return NextResponse.json({ ok: true }); }
@@ -29,7 +31,7 @@ export async function POST(req: Request) {
       if (b.confirm !== true) return NextResponse.json({ error: 'Sending needs an explicit confirmation.' }, { status: 400 });
       const [m] = await q<any>(`SELECT * FROM voyage_messages WHERE id=$1 AND channel='email' AND status IN ('draft','failed')`, [b.id]); if (!m) return NextResponse.json({ error: 'This message is not a sendable draft.' }, { status: 404 });
       const to = String(b.toEmail ?? m.to_email ?? '').trim(); const subject = String(b.subject ?? m.subject ?? '').trim(); const body = String(b.body ?? m.final_body ?? '').trim();
-      const missing: string[] = []; const gs = await gmail.status(); if (!gs.connected) missing.push('Gmail is not connected.'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) missing.push('There is no valid recipient email address.'); if (!subject) missing.push('The subject is empty.'); if (!body) missing.push('The message is empty.');
+      const missing: string[] = []; const gs = await gmail.status(); if (!gs.connected) missing.push('Gmail is not connected.'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) missing.push('There is no valid recipient email address.'); if (!subject) missing.push('The subject is empty.'); if (!body) missing.push('The message is empty.'); if (PLACEHOLDER.test(`${subject}\n${body}`)) missing.push('The message still has a {placeholder} in curly brackets. Replace or delete it.');
       const [cv] = await q<any>(`SELECT * FROM voyage_cv WHERE is_current ORDER BY id DESC LIMIT 1`); if (!cv) missing.push('No CV is uploaded. An application cannot be sent without the CV attached.');
       const [ct] = m.contact_id ? await q<any>(`SELECT email, email_status FROM voyage_contacts WHERE id=$1`, [m.contact_id]) : [null];
       if (ct && ct.email?.toLowerCase() === to.toLowerCase() && ct.email_status === 'guessed') missing.push('This address is only a guess. Confirm it (mark it verified or reported) before sending.');
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
         const [{ n }] = await q<any>(`SELECT count(*)::int n FROM voyage_messages WHERE channel='email' AND direction='out' AND status='sent' AND sent_at > now() - interval '24 hours'`); return NextResponse.json({ ok: true, sentInLast24h: n, gmailMessageId: r.id });
       } catch (e: any) { await q(`UPDATE voyage_messages SET status='failed', error=$2 WHERE id=$1`, [m.id, String(e.message).slice(0, 300)]); return NextResponse.json({ error: `Gmail did not send it: ${e.message}`, notSent: true }, { status: 502 }); }
     }
-    if (b.action === 'check') return NextResponse.json({ problems: problems({ subject: b.subject, body: b.body ?? '' }, b.company ?? '', (await loadProfile()).facts) });
+    if (b.action === 'check') return NextResponse.json({ problems: problems({ subject: b.subject, body: b.body ?? '' }, b.company ?? '') });
   } catch (e: any) { return NextResponse.json({ error: String(e.message).slice(0, 300) }, { status: 500 }); }
   return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
 }
