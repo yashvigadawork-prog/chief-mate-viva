@@ -21,7 +21,7 @@ export function evaluate(p: Prefs, c: { name: string; fleet: any; research?: any
     const said = p.avoid_locations.find(a => claims.some(t => norm(t).includes(norm(a))));
     checks.push({ requirement: `Locations to avoid: ${p.avoid_locations.join(', ')}`, result: hit || said ? 'fails' : areas.length ? 'meets' : 'unknown', why: hit ? `Recorded trading area includes ${hit}` : said ? `A researched source mentions "${said}". Check it, or override.` : areas.length ? `Recorded trading areas: ${areas.join(', ')}` : 'Trading areas not established, so this cannot be checked yet' }); }
   const status = !checks.length ? 'unknown' : checks.some(x => x.result === 'fails') ? 'fails' : checks.every(x => x.result === 'meets') ? 'meets' : 'unknown';
-  return { status, checks: checks.length ? checks : [{ requirement: 'No preferences set', result: 'unknown', why: 'Set your preferences in Settings to evaluate companies' }] };
+  return { status, checks: checks.length ? checks : [{ requirement: 'No preferences set', result: 'unknown', why: 'Set your preferences in Setup to evaluate companies' }] };
 }
 
 // Re-evaluates EVERY company (not only new ones). Nothing is deleted; mismatches are flagged and can be overridden by hand.
