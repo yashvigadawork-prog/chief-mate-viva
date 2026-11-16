@@ -6,6 +6,7 @@ import { ArrowRight, Award, Flag, Loader2, Mail, MessageCircle, RefreshCw, Searc
 import { CountUp } from '@/components/bits';
 import { ago, vget } from './api';
 import { RouteMap } from './route-map';
+import { GettingStarted } from './getting-started';
 import { Burst, Skeleton, fadeUp } from './ui';
 
 const BADGES: Record<string, string> = { first_contact: 'First contact made', ports_10: '10 ports visited', first_reply: 'First reply landed', first_interview: 'First interview secured', contacted_25: '25 companies contacted', first_placement: 'First placement achieved' };
@@ -37,6 +38,7 @@ export function TodayView() {
     <div className="space-y-6"><Burst fire={burst} />
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-bold text-[#0fb5ae]">Second Officer · bulk carriers and container ships</p><h1 className="text-4xl">Today</h1></div>
         <button className="v-btn ghost" onClick={() => load(true)} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Check replies and dates</button></div>
+      <GettingStarted where="today" />
       {d.sync && !d.sync.ok && <p className="v-card p-3 text-sm text-[#c1452b]">Gmail check failed: {d.sync.error}</p>}
       <motion.section {...fadeUp} className="relative overflow-hidden rounded-[2rem] p-6 text-white shadow-xl sm:p-8" style={{ background: `linear-gradient(120deg, #0b3a5b, ${act.tone})` }}>
         <p className="text-xs font-extrabold uppercase tracking-widest text-white/70">Next best action</p><h2 className="mt-1 max-w-xl text-3xl leading-tight">{act.title}</h2><p className="mt-2 max-w-lg text-white/85">{act.text}</p>

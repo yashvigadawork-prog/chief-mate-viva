@@ -2,7 +2,7 @@
 
 VOYAGE lives at `/voyage` inside the same app. It needs the normal app login, then its own VOYAGE password, which Warren creates himself the first time he opens it (stored only as a salted hash).
 
-VOYAGE has three areas: **Today** (what needs you now), **Companies** (list or board, find more, each company's page) and **Setup** (profile, CV, job preferences, Gmail, Hunter, password). Setup opens with a checklist.
+VOYAGE has four areas: **Today** (what needs you now, with a Getting started checklist until you finish it), **Companies** (list or board, find more, each company's page), **Setup** (CV, job preferences, message templates, Gmail, Hunter, password) and **Guide** (how to use it).
 
 Works with nothing extra: company directory, tiers, preferences and re-checks, CV upload, research and company discovery (uses the app's existing search services and Gemini), LinkedIn drafting, email drafting, pipeline, follow-up dates, Captain's Log, badges.
 

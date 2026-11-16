@@ -36,9 +36,8 @@ export function CompanyDetail({ id }: { id: number }) {
   const [tab, setTab] = useState<'email' | 'linkedin' | 'record'>('email'); const [ftype, setFtype] = useState<CType | null>(q0 && q0 in CLABEL ? q0 : null);
   const [nc, setNc] = useState({ name: '', position: '', email: '', linkedin_url: '' }); const [log, setLog] = useState({ channel: 'phone', direction: 'in', text: '', status: '' });
   const load = useCallback(async () => { const r = await vget(`companies?id=${id}`); if (r.ok) setD(r.j); }, [id]); useEffect(() => { load(); }, [load]);
-  useEffect(() => { const n = HASH_STEP[window.location.hash.slice(1)]; if (n) setStep(n); }, []);
   const goStep = (n: number) => { setStep(n); setTimeout(() => document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
-  useEffect(() => { if (q0 && d) goStep(3); }, [!!d]); // eslint-disable-line
+  useEffect(() => { if (!d) return; const n = q0 ? 3 : HASH_STEP[window.location.hash.slice(1)]; if (n) goStep(n); }, [!!d]); // eslint-disable-line
   const act = async (path: string, body: any, label: string) => { setBusy(label); setMsg(''); const r = await vpost(path, body); setBusy(''); if (!r.ok) setMsg(r.j.error ?? 'Something went wrong'); else if (r.j.added != null) setMsg(`${r.j.added} added${r.j.found != null ? ` of ${r.j.found} found` : ''}.${r.j.helpfulLinks?.length ? ' Helpful pages: ' + r.j.helpfulLinks.join(' · ') : ''}`); else if (r.j.note) setMsg(r.j.note); await load(); return r; };
   async function setStatus(status: string) { const old = d.company.status; if (status === old) return; await act('companies', { action: 'status', id, status }, 'st'); toast(`Moved to ${status}`, async () => { await vpost('companies', { action: 'status', id, status: old }); load(); }); }
   if (!d) return <div className="mx-auto max-w-3xl space-y-4"><Skeleton className="h-8 w-40" /><Skeleton className="h-16" /><Skeleton className="h-40" /><Skeleton className="h-40" /></div>;
