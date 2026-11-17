@@ -32,7 +32,7 @@ export async function logUsage(u: Usage) {
 
 // deadline (epoch ms): no new attempt or retry round is started after it, so a request can never run past the platform time limit. Default: 2 minutes.
 export async function generate(task: Task, o: { contents: string; temperature?: number; tools?: any[]; sessionId?: string | null; deadline?: number }) {
-  const keys = apiKeys(); if (!keys.length) throw new Error('No Gemini API key is set (GEMINI_API_KEY_1..3).');
+  const keys = apiKeys(); if (!keys.length) throw new Error('No Gemini API key is set (GEMINI_API_KEY_1..5).');
   const model = modelFor(task), th = thinkingFor(task), stop = o.deadline ?? Date.now() + 120_000; let last: string[] = [];
   const hot = (i: number) => (cool.get(`${i}:${model}`) ?? 0) > Date.now();
   const order = [...keys.keys()].filter(i => !hot(i)).concat([...keys.keys()].filter(hot));

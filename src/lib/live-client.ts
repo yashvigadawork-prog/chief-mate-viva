@@ -145,7 +145,7 @@ export class LiveExam {
     if (this.stopped || this.paused || !this.guard.firstDrop(g)) return;
     const old = this.session; this.session = null; try { old?.close?.(); } catch {} // never leave the old connection talking
     if (++this.reconnects > 6) return this.fail((/quota/i.test(why) ? 'Google says the Gemini quota is used up. Check the plan and billing in Google AI Studio, or try again later. ' : '') + 'The connection kept dropping (' + why + '). Your transcript so far is saved.');
-    if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 2); // try the next key
+    if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 4); // try the next key (the server ignores a number past the last key it has)
     this.reconnectPending = true;
     await new Promise(r => setTimeout(r, 1200 * this.reconnects));
     if (!this.stopped && !this.paused) this.connect();
