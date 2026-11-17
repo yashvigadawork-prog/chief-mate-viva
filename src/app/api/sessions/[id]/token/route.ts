@@ -16,7 +16,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // If the page was reloaded mid-exam (phone locked), the browser needs what was already said, so it can carry on instead of starting over.
   const said = await q<any>(`SELECT t.client_seq AS seq, t.role, t.text, t.kind, COALESCE(sq.ord, 0)::int AS ord, t.ts FROM turns t LEFT JOIN session_questions sq ON sq.id=t.session_question_id WHERE t.session_id=$1 ORDER BY t.client_seq`, [id]);
   const [{ asked }] = await q<any>(`SELECT COALESCE(max(ord), 0)::int AS asked FROM session_questions WHERE session_id=$1 AND status='asked'`, [id]);
-  const resume = said.length ? { turns: said.map(({ ts, ...t }: any) => t), startedAt: said[0].ts, asked } : null;
+  // The question the examiner is on, with its study material, so a rebuilt connection does not depend on the model remembering it.
+  const [cur] = asked ? await q<any>(`SELECT sq.ord, qu.text, t.code || ' ' || t.title AS topic, sq.material FROM session_questions sq JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code WHERE sq.session_id=$1 AND sq.ord=$2`, [id, asked]) : [];
+  const current = cur ? { ord: cur.ord, text: cur.text, topic: cur.topic, excerpts: ((cur.material as any[]) ?? []).slice(0, 5).map(e => ({ source: `${e.doc} ${e.pages}`, text: String(e.text).slice(0, 800) })) } : null;
+  const resume = said.length || asked ? { turns: said.map(({ ts, ...t }: any) => t), startedAt: said[0]?.ts ?? s.started_at, asked, total: s.main_q_target, current } : null;
   const voice = (await q<any>(`SELECT value FROM app_config WHERE key='voice'`))[0]?.value?.name ?? 'Charon';
   try {
     const { token, keyNo } = await withKeys(async (ai, keyNo) => {

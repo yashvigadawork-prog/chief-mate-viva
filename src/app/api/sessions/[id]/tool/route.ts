@@ -13,9 +13,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const [s] = await q<any>(`SELECT * FROM sessions WHERE id=$1`, [id]);
   if (!s || s.status !== 'in_progress') return NextResponse.json({ error: 'Session is not open' }, { status: 409 });
 
-  if (name === 'start_question') {
-    const [sq] = await q<any>(`SELECT sq.*, qu.text, qu.kind, qu.source_ref, qu.notes, t.title AS topic_title, t.items FROM session_questions sq
-      JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code WHERE sq.session_id=$1 AND sq.ord=$2`, [id, Number(args.index)]);
+  if (name === 'next_question' || name === 'start_question') { // start_question is the old name, kept so an exam already running still works
+    // The model's own count can be wrong after the voice connection refreshes (it asked question 1 again, or went back a question), so the server decides.
+    const base = `SELECT sq.*, qu.text, qu.kind, qu.source_ref, qu.notes, t.title AS topic_title, t.items FROM session_questions sq
+      JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code WHERE sq.session_id=$1 AND `;
+    // next_question always gives the next unasked question. The old start_question asking again for the open question just returns it.
+    let sq: any = name === 'start_question' ? (await q<any>(base + `sq.ord=$2 AND sq.status='asked' AND sq.ord=(SELECT max(ord) FROM session_questions WHERE session_id=$1 AND status='asked')`, [id, Number(args.index)]))[0] : undefined;
+    if (!sq) sq = (await q<any>(base + `sq.status='planned' ORDER BY sq.ord LIMIT 1`, [id]))[0];
     if (!sq) return NextResponse.json({ done: true, note: 'No more main questions. Close the exam and call end_exam.' });
     await q(`UPDATE session_questions SET status='asked' WHERE id=$1`, [sq.id]);
     const note = sq.material_quality === 'strong' ? 'Material covers this well.'

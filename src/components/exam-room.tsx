@@ -59,17 +59,18 @@ export function ExamRoom({ id, mode, durationMin, savedLines = 0 }: { id: string
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false);
   const exam = useRef<LiveExam | null>(null);
   const an = useRef<{ mic?: AnalyserNode; out?: AnalyserNode }>({});
   const scroller = useRef<HTMLDivElement>(null);
-  const t0 = useRef(0);
+  const t0 = useRef(0); const starting = useRef(false); // a second tap while the first start is still connecting would create a second examiner
 
   useEffect(() => { if (phase !== 'live') return; const t = setInterval(() => setElapsed(Date.now() - t0.current), 1000); return () => clearInterval(t); }, [phase]);
   useEffect(() => { scroller.current?.scrollTo({ top: 1e9 }); }, [lines]);
   useEffect(() => () => { exam.current?.finish('stopped'); }, []);
 
   const begin = useCallback(async () => {
+    if (starting.current) return; starting.current = true; setBusy(true);
     setError(''); t0.current = Date.now();
     const e = new LiveExam(id, durationMin, {
       onSpeaker: setSpeaker, onLines: setLines, onTopic: t => setTopic(t), onStatus: setStatus,
@@ -79,7 +80,7 @@ export function ExamRoom({ id, mode, durationMin, savedLines = 0 }: { id: string
     exam.current = e;
     try { await e.start(); setPhase('live'); }
     catch (err: any) {
-      exam.current = null;
+      exam.current = null; starting.current = false; setBusy(false);
       setError(err?.name === 'NotAllowedError' ? 'The microphone is blocked. Click the lock icon in the address bar, allow the microphone for this site, then try again.' : String(err?.message ?? err));
     }
   }, [id, durationMin, router]);
@@ -95,7 +96,7 @@ export function ExamRoom({ id, mode, durationMin, savedLines = 0 }: { id: string
             ? `Your exam is still open and ${savedLines} lines are saved. The examiner will carry on from where you stopped. Keep the screen on.`
             : `Quiet room, headphones on. The examiner starts as soon as you enter. ${durationMin} minutes. The browser will ask for your microphone.`}</p>
           {error && <p role="alert" className="mt-4 text-sm text-[#d49a9a]">{error}</p>}
-          <button onClick={begin} className="mt-8 min-h-12 rounded-md border border-[#3a3e45] px-8 text-sm tracking-wide text-[#d5d8dc] transition-colors hover:bg-[#17191d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b9099]">{savedLines ? 'Resume' : 'Enter the room'}</button>
+          <button onClick={begin} disabled={busy} className="mt-8 min-h-12 rounded-md border border-[#3a3e45] px-8 text-sm tracking-wide text-[#d5d8dc] transition-colors hover:bg-[#17191d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b9099]">{busy ? 'Connecting…' : savedLines ? 'Resume' : 'Enter the room'}</button>
         </div>
       </main>
     );

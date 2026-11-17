@@ -2,6 +2,7 @@
 import { GoogleGenAI, Modality } from '@google/genai';
 
 import { ConnGuard } from './conn-guard';
+import { isFreshStart, recap, saidMoveOn, waitingForCandidate, type RState } from './recap';
 
 const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
 const HIDDEN_PAUSE_MS = 45_000; // screen off for this long: close the voice connection instead of paying for silence; it resumes on return
@@ -26,9 +27,10 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', header
 
 const INTERRUPT_AFTER_S = 75;  // examiner cuts in after this much continuous candidate speech
 const SPEECH_RMS = 0.015;
+const STALL_MS = 6000;
 
 export class LiveExam {
-  private session: any; private handle: string | null = null; private skip = 0;
+  private session: any; private skip = 0; private state: RState = { asked: 0, total: 0, current: null };
   private micCtx!: AudioContext; private outCtx!: AudioContext; private stream!: MediaStream;
   private outGain!: GainNode; private nextAt = 0; private playing: AudioBufferSourceNode[] = [];
   private lines: Line[] = []; private seq = 0; private unsent: Line[] = []; private cur: Line | null = null;
@@ -36,11 +38,27 @@ export class LiveExam {
   private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
   private guard = new ConnGuard(); private micAn!: AnalyserNode; private pcmNode!: AudioWorkletNode; private wake: any = null;
   private resumed = false; private paused = false; private reconnectPending = false; private hiddenTimer: any = null; private usage = { n: 0, prompt: 0, response: 0, total: 0, max: 0, last: null as any };
-   private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+   private awaitNext = false; private idleSince = 0; private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+
+  private iid = Math.random().toString(36).slice(2); private chan: BroadcastChannel | null = null;
 
   constructor(private sessionId: string, private durationMin: number, private h: Handlers) {}
 
+  // One examiner per exam. If this exam is opened in another tab or window, the older one goes silent instead of talking over the new one.
+  private claim() {
+    try { this.chan = new BroadcastChannel(`viva-${this.sessionId}`); this.chan.onmessage = e => { if (e.data?.iid !== this.iid) this.hush(); }; this.chan.postMessage({ iid: this.iid }); } catch { /* no BroadcastChannel: the in-page guard still applies */ }
+  }
+  private hush() {
+    if (this.stopped) return; this.stopped = true;
+    this.timers.forEach(clearInterval); clearTimeout(this.hiddenTimer); window.removeEventListener('pagehide', this.beacon); document.removeEventListener('visibilitychange', this.onVis);
+    try { this.wake?.release?.(); } catch {}
+    try { this.session?.close(); } catch {} this.session = null;
+    this.stream?.getTracks().forEach(t => t.stop()); this.stopPlayback(); this.micCtx?.close(); this.outCtx?.close(); this.chan?.close();
+    this.h.onError('This exam was opened in another window, so this one has stopped. Use the other window.');
+  }
+
   async start() {
+    this.claim();
     this.stream = await navigator.mediaDevices.getUserMedia(MIC);
     this.micCtx = new AudioContext(); this.outCtx = new AudioContext({ sampleRate: 24000 });
     await this.micCtx.audioWorklet.addModule('/worklets/pcm-capture.js');
@@ -87,16 +105,9 @@ export class LiveExam {
     this.lines = r.turns; this.seq = Math.max(0, ...r.turns.map(t => t.seq)); this.ord = r.asked; this.startedAt = new Date(r.startedAt).getTime(); this.resumed = true;
     this.h.onLines([...this.lines]); this.h.onResumed?.(this.startedAt);
   }
-  private recap() {
-    const said = this.lines.map(l => `${l.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${l.text}`).join('\n').slice(-12000);
-    return this.resumed
-      ? `[[SYSTEM]] The candidate's phone locked and the exam page reloaded. The exam is ALREADY in progress: do not greet again, do not restart, and do not ask question 1 again. ${this.ord} main question${this.ord === 1 ? ' has' : 's have'} been asked so far. Transcript so far:\n${said}\nContinue from exactly where it stopped. If the candidate had not finished answering, say one short line telling them to carry on; otherwise ask your next follow-up, or call start_question with index ${this.ord + 1}.`
-      : `[[SYSTEM]] The connection dropped and was restored. Transcript so far:\n${said}\nContinue the exam from where it stopped. Do not repeat what was already said.`;
-  }
-
   // ---------- connection (with recovery) ----------
   private async connect(): Promise<void> {
-    const g = this.guard.next(); // from here on, events from any older connection are ignored
+    this.flushCur(); const g = this.guard.next(); // from here on, events from any older connection are ignored
     this.h.onStatus(this.reconnects ? 'Reconnecting…' : 'Connecting…');
     let tok: any;
     for (let a = 0; a < 3; a++) {
@@ -108,11 +119,12 @@ export class LiveExam {
     }
     this.reconnectPending = false;
     if (tok.resume && !this.lines.length && !this.resumed) this.hydrate(tok.resume); // the page was reloaded mid-exam: take back what was already said
+    const rs = tok.resume; this.state = { asked: rs?.asked ?? this.ord, total: tok.total ?? rs?.total ?? 0, current: rs?.current ?? null }; const fresh = isFreshStart(this.lines, !!rs);
     const ai = new GoogleGenAI({ apiKey: tok.token, httpOptions: { apiVersion: 'v1beta' } });
     try {
       const session = await ai.live.connect({
         model: tok.model,
-        config: { responseModalities: [Modality.AUDIO], sessionResumption: this.handle ? { handle: this.handle } : {} } as any,
+        config: { responseModalities: [Modality.AUDIO] } as any,
         callbacks: {
           onopen: () => { if (this.guard.live(g)) this.h.onStatus('Live'); },
           onmessage: (m: any) => { if (this.guard.live(g)) this.onMessage(m); },
@@ -121,10 +133,12 @@ export class LiveExam {
         },
       });
       if (!this.guard.live(g) || this.stopped) { try { session.close(); } catch {} return; } // a newer attempt took over while this one was connecting
+      try { this.session?.close?.(); } catch {} // never keep an older connection beside the new one
       this.session = session;
-      const first = this.reconnects === 0 && !this.resumed;
-      if (first) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate is seated and the exam begins now.' }] }], turnComplete: true });
-      else if (this.resumed || !this.handle) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: this.recap() }] }], turnComplete: true }); this.resumed = false; }
+      // The examiner's memory is rebuilt from the server every time. Google's saved-session handle is not trusted: after a refresh it once restarted the exam.
+      if (fresh) this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate is seated and the exam begins now.' }] }], turnComplete: true });
+      else this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: recap(this.lines, this.state) }] }], turnComplete: !waitingForCandidate(this.lines) });
+      this.resumed = false;
     } catch (e: any) { return this.onDrop(String(e?.message ?? e), g); }
   }
   private async onDrop(why: string, g: number) {
@@ -132,7 +146,6 @@ export class LiveExam {
     const old = this.session; this.session = null; try { old?.close?.(); } catch {} // never leave the old connection talking
     if (++this.reconnects > 6) return this.fail((/quota/i.test(why) ? 'Google says the Gemini quota is used up. Check the plan and billing in Google AI Studio, or try again later. ' : '') + 'The connection kept dropping (' + why + '). Your transcript so far is saved.');
     if (/quota|rate|429|exhaust/i.test(why)) this.skip = Math.min(this.skip + 1, 2); // try the next key
-    this.handle = this.reconnects > 2 ? null : this.handle; // stale handle -> start clean with a recap
     this.reconnectPending = true;
     await new Promise(r => setTimeout(r, 1200 * this.reconnects));
     if (!this.stopped && !this.paused) this.connect();
@@ -141,7 +154,6 @@ export class LiveExam {
 
   // ---------- messages from the examiner ----------
   private async onMessage(m: any) {
-    if (m.sessionResumptionUpdate?.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) setTimeout(() => { if (!this.stopped) { this.session?.close?.(); } }, 500);
     if (m.usageMetadata) { const u = m.usageMetadata, t = this.usage; t.n++; t.prompt += u.promptTokenCount ?? 0; t.response += u.responseTokenCount ?? 0; t.total += u.totalTokenCount ?? 0; t.max = Math.max(t.max, u.totalTokenCount ?? 0); t.last = u; }
     const sc = m.serverContent;
@@ -150,16 +162,16 @@ export class LiveExam {
       for (const p of sc.modelTurn?.parts ?? []) if (p.inlineData?.data) this.play(unb64(p.inlineData.data));
       if (sc.inputTranscription?.text) this.addText('candidate', sc.inputTranscription.text);
       if (sc.outputTranscription?.text) this.addText('examiner', sc.outputTranscription.text);
-      if (sc.turnComplete) { this.flushCur(); this.micMuted = false; }
+      if (sc.turnComplete) { this.flushCur(); this.micMuted = false; const last = this.lines[this.lines.length - 1]; this.awaitNext = !!last && last.role === 'examiner' && saidMoveOn(last.text); this.idleSince = Date.now(); }
     }
     const calls = m.toolCall?.functionCalls;
     if (calls?.length) {
-      this.flushCur();
+      this.awaitNext = false; this.flushCur();
       const responses = [];
       for (const c of calls) {
         let out: any = {};
         try { out = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: c.name, args: c.args })).json(); } catch { out = { error: 'tool failed' }; }
-        if (c.name === 'start_question' && out.ord) { this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord); }
+        if ((c.name === 'next_question' || c.name === 'start_question') && out.ord) { this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord); }
         if (c.name === 'request_nudge' && out.granted) this.pendingKind = 'nudge';
         if (c.name === 'end_exam') setTimeout(() => this.finish(this.timeUp ? 'time' : 'finished'), 6000); // let the closing line play
         responses.push({ id: c.id, name: c.name, response: { output: out } });
@@ -190,7 +202,7 @@ export class LiveExam {
   private play(pcm: Uint8Array) {
     const n = pcm.length >> 1; if (!n) return;
     const dv = new DataView(pcm.buffer, pcm.byteOffset, n * 2);
-    const buf = this.outCtx.createBuffer(1, n, 24000); const ch = buf.getChannelData(0);
+    this.awaitNext = false; const buf = this.outCtx.createBuffer(1, n, 24000); const ch = buf.getChannelData(0);
     for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
     const s = this.outCtx.createBufferSource(); s.buffer = buf; s.connect(this.outGain);
     this.nextAt = Math.max(this.nextAt, this.outCtx.currentTime + 0.05); s.start(this.nextAt); this.nextAt += buf.duration;
@@ -218,6 +230,11 @@ export class LiveExam {
     }
     if (!this.warned5 && el >= this.durationMin - 5 && this.session) { this.warned5 = true; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] Five minutes remain. Do not start a main question you cannot finish.' }] }], turnComplete: true }); } catch {} }
     if (!this.timeUp && el >= this.durationMin && this.session) { this.timeUp = true; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] Time is up. Give one short flat closing line and call end_exam now.' }] }], turnComplete: true }); } catch {} }
+    // The examiner sometimes says "Next." and then stops without asking anything. If the room has been silent for a few seconds, tell it to carry on.
+    if (this.awaitNext && now - this.idleSince > STALL_MS && this.lastSpeech < this.idleSince && !this.examinerSpeaking() && this.session && !this.timeUp) {
+      this.awaitNext = false;
+      try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] You told the candidate to move on but have not asked the next question. Call next_question now and ask the new question. Do not wait for the candidate.' }] }], turnComplete: true }); } catch {}
+    }
     if (this.timeUp && el >= this.durationMin + 1.5) this.finish('time');
   }
 
@@ -227,7 +244,7 @@ export class LiveExam {
     try { this.wake?.release?.(); } catch {}
     this.flushCur(); await this.flushToServer();
     if (this.usage.n) await post(`/api/sessions/${this.sessionId}/usage`, this.usage).catch(() => {});
-    try { this.session?.close(); } catch {}
+    try { this.session?.close(); } catch {} this.chan?.close();
     this.stream?.getTracks().forEach(t => t.stop()); this.stopPlayback();
     this.micCtx?.close(); this.outCtx?.close();
     await post(`/api/sessions/${this.sessionId}/end`, {});

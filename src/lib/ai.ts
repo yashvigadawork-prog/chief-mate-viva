@@ -29,24 +29,33 @@ export async function logUsage(u: Usage) {
     [u.task, u.model ?? null, u.keyNo ?? null, u.sessionId ?? null, u.input ?? null, u.cached ?? null, u.thinking ?? null, u.output ?? null, u.total ?? null, u.ms ?? null, u.ok ?? true, u.error ?? null, u.note ?? null]); } catch { /* logging must never break a call */ }
 }
 
+// Temporary overload, worth a short wait and another try (a quota or bad-key error is not).
+export const isBusy = (msg: string) => /\b503\b|UNAVAILABLE|high demand|overloaded/i.test(msg);
+
 export async function generate(task: Task, o: { contents: string; temperature?: number; tools?: any[]; sessionId?: string | null }) {
   const keys = apiKeys(); if (!keys.length) throw new Error('No Gemini API key is set (GEMINI_API_KEY_1..3).');
   const model = modelFor(task), th = thinkingFor(task), errors: string[] = [];
   const hot = (i: number) => (cool.get(`${i}:${model}`) ?? 0) > Date.now();
   const order = [...keys.keys()].filter(i => !hot(i)).concat([...keys.keys()].filter(hot));
-  for (const i of order) {
-    const t0 = Date.now();
-    try {
-      const ai = new GoogleGenAI({ apiKey: keys[i], httpOptions: { apiVersion: 'v1beta' } });
-      const r = await ai.models.generateContent({ model, contents: o.contents, config: { temperature: o.temperature, ...(o.tools ? { tools: o.tools } : {}), ...(th ? { thinkingConfig: { thinkingLevel: th as any } } : {}) } });
-      const u: any = r.usageMetadata ?? {};
-      await logUsage({ task, model, keyNo: i + 1, sessionId: o.sessionId, input: u.promptTokenCount, cached: u.cachedContentTokenCount, thinking: u.thoughtsTokenCount, output: u.candidatesTokenCount, total: u.totalTokenCount, ms: Date.now() - t0 });
-      return { text: r.text ?? '', raw: r, keyNo: i, model };
-    } catch (e: any) {
-      const wait = retryMs(e); if (wait) cool.set(`${i}:${model}`, Date.now() + wait);
-      const msg = String(e?.message ?? e); errors.push(`key ${i + 1}: ${msg.slice(0, 160)}`);
-      await logUsage({ task, model, keyNo: i + 1, sessionId: o.sessionId, ms: Date.now() - t0, ok: false, error: msg.slice(0, 160) });
+  // Google's "high demand" (503) is a temporary spike, not a quota. Wait a few seconds and go round the keys again, same model, so marking quality never changes.
+  for (let round = 0; round < 3; round++) {
+    let busy = 0;
+    for (const i of order) {
+      const t0 = Date.now();
+      try {
+        const ai = new GoogleGenAI({ apiKey: keys[i], httpOptions: { apiVersion: 'v1beta' } });
+        const r = await ai.models.generateContent({ model, contents: o.contents, config: { temperature: o.temperature, ...(o.tools ? { tools: o.tools } : {}), ...(th ? { thinkingConfig: { thinkingLevel: th as any } } : {}) } });
+        const u: any = r.usageMetadata ?? {};
+        await logUsage({ task, model, keyNo: i + 1, sessionId: o.sessionId, input: u.promptTokenCount, cached: u.cachedContentTokenCount, thinking: u.thoughtsTokenCount, output: u.candidatesTokenCount, total: u.totalTokenCount, ms: Date.now() - t0 });
+        return { text: r.text ?? '', raw: r, keyNo: i, model };
+      } catch (e: any) {
+        const wait = retryMs(e); if (wait) cool.set(`${i}:${model}`, Date.now() + wait);
+        const msg = String(e?.message ?? e); if (isBusy(msg)) busy++; if (!round) errors.push(`key ${i + 1}: ${msg.slice(0, 160)}`);
+        await logUsage({ task, model, keyNo: i + 1, sessionId: o.sessionId, ms: Date.now() - t0, ok: false, error: msg.slice(0, 160) });
+      }
     }
+    if (busy < order.length || round === 2) break; // only repeat when every key said "busy"
+    await new Promise(r => setTimeout(r, 3000 * (round + 1)));
   }
   throw new Error('All Gemini keys failed. ' + errors.join(' | '));
 }
