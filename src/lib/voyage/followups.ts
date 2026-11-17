@@ -2,10 +2,11 @@ import { q } from '../db';
 import { setStatus } from './core';
 
 const DAY = 86400_000;
+// A logged call (not a wrong number) counts as the first approach, so call-only companies get the same Day 7 / Day 21 reminders.
 // Runs whenever VOYAGE opens or Warren presses refresh. It only moves statuses and lists what is due; it NEVER sends anything.
 export async function followupCheck(now = new Date()) {
   const rows = await q<any>(`SELECT c.id, c.name, c.status, c.stopped,
-    (SELECT min(sent_at) FROM voyage_messages m WHERE m.company_id=c.id AND m.direction='out' AND m.status='sent' AND m.type='initial') AS first_at,
+    (SELECT min(sent_at) FROM voyage_messages m WHERE m.company_id=c.id AND m.direction='out' AND m.status='sent' AND (m.type='initial' OR (m.channel='phone' AND m.outcome IS DISTINCT FROM 'wrong_number'))) AS first_at,
     (SELECT max(sent_at) FROM voyage_messages m WHERE m.company_id=c.id AND m.direction='out' AND m.status='sent') AS last_out,
     EXISTS (SELECT 1 FROM voyage_messages m WHERE m.company_id=c.id AND m.type='followup1' AND m.status='sent') AS f1,
     EXISTS (SELECT 1 FROM voyage_messages m WHERE m.company_id=c.id AND m.type='followup2' AND m.status='sent') AS f2,

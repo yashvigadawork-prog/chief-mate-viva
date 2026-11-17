@@ -2,9 +2,9 @@
 // No imports on purpose: the Setup screen (client) and the drafter (server) both use this file.
 // Placeholders: {Name} greeting name, {Company} company name, {Anglo-Eastern} "Anglo-Eastern" (or "your company" when writing to them), {Company line} the one AI-written sentence.
 
-export type TplKey = 'tpl_initial' | 'tpl_followup1' | 'tpl_followup2' | 'tpl_retouch' | 'tpl_linkedin';
-export const TPL_KEYS: TplKey[] = ['tpl_initial', 'tpl_followup1', 'tpl_followup2', 'tpl_retouch', 'tpl_linkedin'];
-export const TPL_LABEL: Record<TplKey, string> = { tpl_initial: 'First email (includes the subject line)', tpl_followup1: 'Follow-up 1 (about day 7)', tpl_followup2: 'Follow-up 2 (about day 21)', tpl_retouch: 'Quarterly reminder', tpl_linkedin: 'LinkedIn message (keep under 300 characters)' };
+export type TplKey = 'tpl_initial' | 'tpl_followup1' | 'tpl_followup2' | 'tpl_retouch' | 'tpl_linkedin' | 'tpl_network';
+export const TPL_KEYS: TplKey[] = ['tpl_initial', 'tpl_followup1', 'tpl_followup2', 'tpl_retouch', 'tpl_linkedin', 'tpl_network'];
+export const TPL_LABEL: Record<TplKey, string> = { tpl_initial: 'First email (includes the subject line)', tpl_followup1: 'Follow-up 1 (about day 7)', tpl_followup2: 'Follow-up 2 (about day 21)', tpl_retouch: 'Quarterly reminder', tpl_linkedin: 'LinkedIn message (keep under 300 characters)', tpl_network: 'Message to people I know (WhatsApp or text)' };
 
 const SIGN = 'Best regards,\nWarren Wayne Fernandes\nSecond Officer\n+91 7506800469';
 
@@ -55,6 +55,7 @@ I hope you are keeping well. I remain available for Second Officer positions wit
 Please find my CV attached. I look forward to hearing from you.
 
 ${SIGN}`,
+  tpl_network: `Hello {Name}, how are you doing?`,
   tpl_linkedin: `Hello {Name}, I am a Second Officer (Second Mate FG, MMD Mumbai) with 44+ months of sea time, including 13+ months as 2nd Officer on bulk carriers, available immediately. I would be grateful to be considered for Second Officer openings with {Company}.`,
 };
 

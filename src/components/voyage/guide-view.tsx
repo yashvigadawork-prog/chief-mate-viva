@@ -9,7 +9,7 @@ const Sec = ({ id, title, children }: { id: string; title: string; children: Rea
 const H = ({ children }: { children: React.ReactNode }) => <h3 className="pt-1 text-lg">{children}</h3>;
 const UL = ({ children }: { children: React.ReactNode }) => <ul className="list-disc space-y-1.5 pl-5">{children}</ul>;
 const Note = ({ children }: { children: React.ReactNode }) => <p className="rounded-2xl bg-[#eef7fb] p-3 text-sm">{children}</p>;
-const SECTIONS: [string, string][] = [['start', 'Start here'], ['setup', 'Setup: what you can change'], ['templates', 'Your message templates'], ['contacts', 'Finding contacts'], ['contacting', 'Contacting a company'], ['status', 'Statuses and the Today page'], ['help', 'If something goes wrong']];
+const SECTIONS: [string, string][] = [['start', 'Start here'], ['setup', 'Setup: what you can change'], ['templates', 'Your message templates'], ['contacts', 'Finding contacts'], ['contacting', 'Contacting a company'], ['calls', 'Phone numbers and calls'], ['tasks', 'Tasks'], ['network', 'People you know'], ['status', 'Statuses and the Today page'], ['help', 'If something goes wrong']];
 
 export function GuideView() {
   useEffect(() => { const h = window.location.hash.slice(1); if (h) setTimeout(() => document.getElementById(h)?.scrollIntoView(), 100); }, []);
@@ -22,8 +22,8 @@ export function GuideView() {
       <Sec id="start" title="Start here">
         <p>VOYAGE helps you apply to shipping companies as a Second Officer. It keeps your list of companies, helps you find the right person, writes the email from your template, and reminds you when to follow up.</p>
         <Note><b>You are always in control.</b> VOYAGE never sends anything by itself. You read the email, change any word you like, press Send, and then confirm.</Note>
-        <H>The four tabs</H>
-        <UL><li><b>Today</b>: the one thing to do next, anything waiting for you, and your progress.</li><li><b>Companies</b>: your list. Open a company to research it, find a contact and send emails.</li><li><b>Setup</b>: things you change once in a while (CV, preferences, templates, Gmail).</li><li><b>Guide</b>: this page. The <b>?</b> button at the top of a phone screen also opens it.</li></UL>
+        <H>The tabs</H>
+        <UL><li><b>Today</b>: the one thing to do next, anything waiting for you, and your progress.</li><li><b>Tasks</b>: your to-do list with deadlines.</li><li><b>Companies</b>: your list. Open a company to research it, find a contact, then email or call.</li><li><b>Network</b>: people you know who may hear of a job.</li><li><b>Setup</b>: things you change once in a while (CV, preferences, templates, Gmail).</li><li><b>Guide</b>: this page. The <b>?</b> button at the top of a phone screen also opens it.</li></UL>
         <p>The checklist above tells you what to do first. Each line is a link to the place where you do it. Items tick themselves when the app can see you have done them. The two with a circle you can tap are for you to tick yourself.</p>
       </Sec>
 
@@ -56,7 +56,7 @@ export function GuideView() {
           <li><b>Search the company website</b>: looks on the company&apos;s own site for named people and emails they have published.</li>
           <li><b>Hunter</b>: asks Hunter for public email addresses at the company&apos;s domain. It needs the Hunter key and uses credits.</li>
           <li><b>LinkedIn</b>: you do this yourself. In step 3, open the LinkedIn tab. VOYAGE writes the message and gives you a search link. You send it on LinkedIn, then press &quot;I sent this on LinkedIn&quot;. VOYAGE never logs in to LinkedIn.</li>
-          <li><b>Add by hand</b>: type a name, position, email and LinkedIn link yourself.</li>
+          <li><b>Add by hand</b>: type a name, position, email, phone and LinkedIn link yourself.</li>
         </UL>
         <H>How much to trust an email address</H>
         <UL><li><b>verified</b>: checked and confirmed.</li><li><b>reported by a source</b>: found somewhere, not checked.</li><li><b>unverified</b>: typed in by you, not checked.</li><li><b>GUESSED</b>: made up from a pattern. The app will <b>not</b> let you send to it until you confirm it.</li></UL>
@@ -69,9 +69,9 @@ export function GuideView() {
         <p>Your list is in <A href="/voyage/companies">Companies</A> as a table, with a Board view if you prefer. &quot;Find more companies&quot; shows suggestions one at a time. Add or dismiss each one.</p>
         <H>2. Check the fit</H>
         <p>On the company page, step 1 has <b>Research this company</b>. It collects sourced facts about pay, safety, stability and welfare, and compares them with your preferences. Where a fact is missing, it says &quot;unknown&quot; and does not guess.</p>
-        <H>3. Write and send</H>
+        <H>3. Email or call</H>
         <UL>
-          <li>Step 3 on the company page, <b>Write and send</b>. Choose a contact, then <b>First email</b>.</li>
+          <li>Step 3 on the company page, <b>Reach out</b>. Choose a contact, then <b>First email</b>.</li>
           <li>The draft is your template with the company details filled in. Edit anything you like.</li>
           <li>The yellow box lists anything to fix. Your CV is attached automatically.</li>
           <li>Press <b>Send</b>. A window shows who it goes to, the subject, the attachment and your Gmail address. Press <b>Yes, send</b> to send, or <b>Cancel, go back</b>.</li>
@@ -84,6 +84,35 @@ export function GuideView() {
         <p>When Today opens, or when you press <b>Check replies and dates</b>, VOYAGE looks at your Gmail. A reply that clearly belongs to one of your emails moves the company to <b>Replied</b>. If it is not sure, it puts the message under &quot;Waiting for you&quot; so you decide. You can also record a phone call, WhatsApp or interview with <b>Record a call</b> in step 3.</p>
         <H>Stop or park a company</H>
         <p>On the company page, the <b>...</b> button has <b>Stop follow-ups</b>, <b>Deprioritised</b> and <b>Previously approached</b>.</p>
+      </Sec>
+
+      <Sec id="calls" title="Phone numbers and calls">
+        <UL>
+          <li>At the top of step 2 on a company page is the <b>company phone</b> (switchboard or crewing desk). Each person can also have a phone or WhatsApp number.</li>
+          <li><b>Search the company website</b> and <b>Hunter</b> may find numbers. Anything found by search is marked &quot;not confirmed&quot;. Check it before you call.</li>
+          <li>&quot;Where to look for a phone number&quot; gives search links. Only add numbers you can see for yourself, with the country code (for example +91) so the WhatsApp button works.</li>
+          <li>Step 3 has a <b>Call</b> tab. Tap <b>Call</b> to open your phone&apos;s dialler, then save what happened: <b>Spoke to someone</b>, <b>No answer</b> (or left a message) or <b>Wrong or dead number</b>. A call-back date is optional and adds a task.</li>
+          <li>A logged call starts the Day 7 and Day 21 follow-up reminders, just like a first email. VOYAGE never dials or sends anything for you.</li>
+        </UL>
+      </Sec>
+
+      <Sec id="tasks" title="Tasks">
+        <UL>
+          <li><A href="/voyage/tasks">Tasks</A> is your to-do list. Every task can have a deadline and a link to the place where the work is done. Tap the task to go there.</li>
+          <li><b>Suggested</b> tasks come from your real records, such as a follow-up that is due or a company with no contact. Nothing joins your list until you press <b>Add to my list</b>. Change the deadline first if you like, or Dismiss.</li>
+          <li>Tasks made from suggestions tick themselves when the work is done. Your own tasks you tick yourself.</li>
+          <li>Overdue and due-today tasks show on <b>Today</b>, and the number shows on the Tasks tab.</li>
+        </UL>
+      </Sec>
+
+      <Sec id="network" title="People you know">
+        <UL>
+          <li><A href="/voyage/network">Network</A> is for people you know who might hear of a Second Officer job: ex-shipmates, seniors, batchmates, crewing contacts, friends and family.</li>
+          <li>Use <b>Paste a list</b> to add many names at once, then add phone numbers later.</li>
+          <li>The message wording is in Setup, under Message templates. <b>WhatsApp with message</b> opens WhatsApp with it typed in. You press Send yourself, then press <b>I have messaged them</b>.</li>
+          <li>Link a person to a company on your list and that company is marked as a warm approach, with their name on the company page.</li>
+          <li>Use <b>Next step</b> to add a task with a date. VOYAGE also suggests a check-in about 3 months after your last contact, and a thank-you when someone gives you a lead.</li>
+        </UL>
       </Sec>
 
       <Sec id="status" title="Statuses and the Today page">

@@ -14,6 +14,7 @@ export async function GET(req: Request) {
       FROM voyage_companies c ORDER BY c.deprioritised, COALESCE(c.tier,'9'), c.name`) });
   const [c] = await q<any>(`SELECT * FROM voyage_companies WHERE id=$1`, [id]); if (!c) return NextResponse.json({ error: 'No such company' }, { status: 404 });
   return NextResponse.json({ company: c, contacts: await q(`SELECT * FROM voyage_contacts WHERE company_id=$1 ORDER BY id`, [id]),
+    people: await q(`SELECT id, name, relation FROM voyage_people WHERE company_id=$1 ORDER BY id`, [id]),
     messages: await q(`SELECT id, contact_id, channel, direction, type, to_email, subject, draft, final_body, status, created_at, sent_at, cv_id, error FROM voyage_messages WHERE company_id=$1 ORDER BY COALESCE(sent_at, created_at) DESC`, [id]),
     history: await q(`SELECT * FROM voyage_status_history WHERE company_id=$1 ORDER BY id DESC`, [id]), events: await q(`SELECT id, at, kind, text FROM voyage_log WHERE company_id=$1 AND kind IN ('research','contact','tier','company') ORDER BY id DESC LIMIT 30`, [id]), researchLog: await q(`SELECT id, at, tier_reco, tier_changed_from FROM voyage_research_log WHERE company_id=$1 ORDER BY id DESC LIMIT 10`, [id]) });
 }

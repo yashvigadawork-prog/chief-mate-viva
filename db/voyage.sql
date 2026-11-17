@@ -34,3 +34,20 @@ CREATE TABLE IF NOT EXISTS voyage_usage_log (id serial PRIMARY KEY, provider tex
 CREATE TABLE IF NOT EXISTS voyage_research_log (id serial PRIMARY KEY, company_id int NOT NULL REFERENCES voyage_companies(id) ON DELETE CASCADE, at timestamptz NOT NULL DEFAULT now(), criteria jsonb, findings jsonb, sources jsonb, tier_reco jsonb, tier_changed_from text);
 CREATE TABLE IF NOT EXISTS voyage_log (id serial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), kind text NOT NULL, text text NOT NULL, company_id int REFERENCES voyage_companies(id) ON DELETE SET NULL, ref text);
 CREATE TABLE IF NOT EXISTS voyage_milestones (key text PRIMARY KEY, achieved_at timestamptz NOT NULL DEFAULT now(), trigger_ref text);
+
+-- Phone numbers, calls, tasks and personal network (additive only).
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS phone_source text;
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS phone_bad boolean NOT NULL DEFAULT false;
+ALTER TABLE voyage_companies ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE voyage_companies ADD COLUMN IF NOT EXISTS phone_source text;
+ALTER TABLE voyage_messages ADD COLUMN IF NOT EXISTS outcome text CHECK (outcome IN ('spoke','no_answer','wrong_number'));
+CREATE TABLE IF NOT EXISTS voyage_people (
+  id serial PRIMARY KEY, name text NOT NULL, relation text NOT NULL DEFAULT 'other' CHECK (relation IN ('shipmate','senior','batchmate','crewing','friend_family','other')),
+  works_at text, company_id int REFERENCES voyage_companies(id) ON DELETE SET NULL, phone text, linkedin_url text,
+  status text NOT NULL DEFAULT 'new' CHECK (status IN ('new','messaged','spoke','lead','intro','no_response')), status_at timestamptz NOT NULL DEFAULT now(),
+  offered text, last_contacted timestamptz, notes text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS voyage_tasks (
+  id serial PRIMARY KEY, title text NOT NULL, notes text, due date, status text NOT NULL DEFAULT 'todo' CHECK (status IN ('suggested','todo','done','dismissed')),
+  kind text NOT NULL DEFAULT 'other', href text, company_id int REFERENCES voyage_companies(id) ON DELETE CASCADE, person_id int REFERENCES voyage_people(id) ON DELETE CASCADE,
+  key text UNIQUE, created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz);

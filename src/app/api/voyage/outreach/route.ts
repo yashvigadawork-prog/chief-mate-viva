@@ -25,8 +25,18 @@ export async function POST(req: Request) {
       await q(`UPDATE voyage_messages SET status='sent', sent_at=now(), final_body=$2 WHERE id=$1`, [b.id, b.finalText ?? m.final_body]); const [c] = await q<any>(`SELECT status FROM voyage_companies WHERE id=$1`, [m.company_id]); if (c.status === 'New') await setStatus(m.company_id, 'Contacted', 'auto', 'LinkedIn message marked as sent'); await logEvent('outreach', 'A LinkedIn message was marked as sent.', m.company_id); await checkMilestones(); return NextResponse.json({ ok: true }); }
     if (b.action === 'log') { // phone, WhatsApp, interview or note, recorded by hand
       if (!['phone', 'whatsapp', 'note', 'interview'].includes(b.channel)) return NextResponse.json({ error: 'Unknown channel' }, { status: 400 });
-      await q(`INSERT INTO voyage_messages(company_id,contact_id,channel,direction,type,subject,final_body,status,sent_at) VALUES ($1,$2,$3,$4,'other',$5,$6,'sent',$7)`, [b.companyId, b.contactId ?? null, b.channel, b.direction === 'in' ? 'in' : 'out', b.subject || null, b.text || '', b.when || new Date().toISOString()]);
-      await logEvent('outreach', `Recorded by hand: ${b.channel}${b.direction === 'in' ? ' (received)' : ''}.`, b.companyId); if (b.status) await setStatus(b.companyId, b.status, 'manual', `Recorded ${b.channel}`); return NextResponse.json({ ok: true }); }
+      const phone = b.channel === 'phone'; const dir = b.direction === 'in' ? 'in' : 'out'; const outcome = !phone ? null : dir === 'in' ? 'spoke' : b.outcome;
+      if (phone && !['spoke', 'no_answer', 'wrong_number'].includes(outcome)) return NextResponse.json({ error: 'Choose what happened on the call.' }, { status: 400 });
+      if (b.callback && !/^\d{4}-\d{2}-\d{2}$/.test(b.callback)) return NextResponse.json({ error: 'That call-back date is not valid.' }, { status: 400 });
+      await q(`INSERT INTO voyage_messages(company_id,contact_id,channel,direction,type,subject,final_body,status,sent_at,outcome) VALUES ($1,$2,$3,$4,'other',$5,$6,'sent',$7,$8)`, [b.companyId, b.contactId ?? null, b.channel, dir, b.subject || null, b.text || '', b.when || new Date().toISOString(), outcome]);
+      await logEvent('outreach', `Recorded by hand: ${b.channel}${phone ? ` (${outcome!.replace('_', ' ')})` : ''}${dir === 'in' ? ' (received)' : ''}.`, b.companyId);
+      if (phone) {
+        if (outcome === 'wrong_number' && b.contactId) await q(`UPDATE voyage_contacts SET phone_bad=true WHERE id=$1`, [b.contactId]);
+        await q(`UPDATE voyage_tasks SET status='done', done_at=now() WHERE company_id=$1 AND kind='call' AND status='todo' AND key IS NULL`, [b.companyId]); // this call answers the earlier call-back
+        if (outcome !== 'wrong_number' && dir === 'out' && (await q<any>(`SELECT status FROM voyage_companies WHERE id=$1`, [b.companyId]))[0]?.status === 'New') await setStatus(b.companyId, 'Contacted', 'auto', 'First call made');
+        if (b.callback) { const [w] = await q<any>(`SELECT COALESCE((SELECT name FROM voyage_contacts WHERE id=$2), (SELECT name FROM voyage_companies WHERE id=$1)) AS who`, [b.companyId, b.contactId ?? null]);
+          await q(`INSERT INTO voyage_tasks(title,due,kind,href,company_id,status) VALUES ($1,$2,'call',$3,$4,'todo')`, [`Call back ${w?.who ?? 'them'}`, b.callback, `/voyage/companies/${b.companyId}?tab=call#outreach`, b.companyId]); } }
+      if (b.status) await setStatus(b.companyId, b.status, 'manual', `Recorded ${b.channel}`); return NextResponse.json({ ok: true }); }
     if (b.action === 'send_email') {
       if (b.confirm !== true) return NextResponse.json({ error: 'Sending needs an explicit confirmation.' }, { status: 400 });
       const [m] = await q<any>(`SELECT * FROM voyage_messages WHERE id=$1 AND channel='email' AND status IN ('draft','failed')`, [b.id]); if (!m) return NextResponse.json({ error: 'This message is not a sendable draft.' }, { status: 404 });

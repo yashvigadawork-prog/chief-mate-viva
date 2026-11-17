@@ -39,7 +39,7 @@ export const logEvent = (kind: string, text: string, companyId: number | null = 
   q(`INSERT INTO voyage_log(kind,text,company_id,ref) VALUES ($1,$2,$3,$4)`, [kind, text, companyId, ref]);
 
 const MILES: [string, string, string][] = [
-  ['first_contact', 'First contact made', `SELECT count(*)::int n FROM voyage_messages WHERE direction='out' AND status='sent' AND channel IN ('email','linkedin','phone','whatsapp')`],
+  ['first_contact', 'First contact made', `SELECT count(*)::int n FROM voyage_messages WHERE direction='out' AND status='sent' AND channel IN ('email','linkedin','phone','whatsapp') AND outcome IS DISTINCT FROM 'wrong_number'`],
   ['ports_10', '10 ports visited', `SELECT count(*)::int n FROM voyage_companies WHERE status<>'New'`],
   ['contacted_25', '25 companies contacted', `SELECT count(*)::int n FROM voyage_companies WHERE status<>'New'`],
   ['first_reply', 'First reply landed', `SELECT count(*)::int n FROM voyage_status_history WHERE new_status='Replied' UNION ALL SELECT count(*)::int FROM voyage_messages WHERE direction='in'`],

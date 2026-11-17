@@ -1,6 +1,7 @@
 import { q } from '../db';
 import { withKeys, TEXT_MODEL } from '../keys';
 import { host, runQueries } from './research';
+import { cleanPhone, findPhones } from './phone';
 import { logEvent } from './core';
 
 const month = () => new Date().toISOString().slice(0, 7);
@@ -31,10 +32,10 @@ export async function hunterBalance() {
   await q(`INSERT INTO voyage_usage(provider,period,used,allowance,remaining,source,reset_at) VALUES ('hunter',$1,$2,$3,$4,'provider',$5) ON CONFLICT (provider,period) DO UPDATE SET used=$2, allowance=$3, remaining=$4, source='provider', reset_at=$5, updated_at=now()`, [month(), used, avail, Math.max(0, avail - used), j.data?.reset_date ?? null]);
   return { ok: true as const, used, available: avail, resetDate: j.data?.reset_date ?? null, plan: j.data?.plan_name };
 }
-const addContact = async (companyId: number, c: { name?: string; position?: string; email?: string | null; status: string; source: string; emailSource?: string; linkedin?: string; notes?: string }) => {
+const addContact = async (companyId: number, c: { name?: string; position?: string; email?: string | null; status: string; source: string; emailSource?: string; linkedin?: string; notes?: string; phone?: string | null; phoneSource?: string }) => {
   const dup = c.email ? await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(email)=lower($2)`, [companyId, c.email]) : await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(name)=lower($2)`, [companyId, c.name ?? '']);
   if (dup.length) return false;
-  await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [companyId, c.name ?? null, c.position ?? null, c.email ?? null, c.email ? c.status : 'none', c.emailSource ?? null, c.linkedin ?? null, c.source, c.notes ?? null]); return true;
+  const ph = cleanPhone(c.phone); await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes,phone,phone_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [companyId, c.name ?? null, c.position ?? null, c.email ?? null, c.email ? c.status : 'none', c.emailSource ?? null, c.linkedin ?? null, c.source, c.notes ?? null, ph?.num ?? null, ph ? (c.phoneSource ?? c.source) : null]); return true;
 };
 export async function hunterSearch(companyId: number) {
   const k = process.env.HUNTER_API_KEY; if (!k) return { ok: false as const, error: 'No Hunter key is set (HUNTER_API_KEY).' };
@@ -43,7 +44,7 @@ export async function hunterSearch(companyId: number) {
   const r = await fetch(`https://api.hunter.io/v2/domain-search?domain=${d}&limit=10&department=hr&api_key=${k}`, { signal: T() }); const j: any = await r.json().catch(() => ({}));
   if (!r.ok) { await addUsage('hunter', companyId, 'domain-search', 0, false, `HTTP ${r.status}`); return { ok: false as const, error: j?.errors?.[0]?.details ?? `Hunter returned ${r.status}` }; }
   await addUsage('hunter', companyId, 'domain-search', 1); let added = 0;
-  for (const e of j.data?.emails ?? []) if (await addContact(companyId, { name: [e.first_name, e.last_name].filter(Boolean).join(' ') || undefined, position: e.position ?? undefined, email: e.value, status: e.verification?.status === 'valid' ? 'verified' : 'reported', source: 'Hunter', emailSource: `hunter:${e.verification?.status ?? 'unchecked'} (confidence ${e.confidence ?? '?'})`, linkedin: e.linkedin ?? undefined })) added++;
+  for (const e of j.data?.emails ?? []) if (await addContact(companyId, { name: [e.first_name, e.last_name].filter(Boolean).join(' ') || undefined, position: e.position ?? undefined, email: e.value, status: e.verification?.status === 'valid' ? 'verified' : 'reported', source: 'Hunter', emailSource: `hunter:${e.verification?.status ?? 'unchecked'} (confidence ${e.confidence ?? '?'})`, linkedin: e.linkedin ?? undefined, phone: e.phone_number, phoneSource: 'Hunter' })) added++;
   await hunterBalance().catch(() => {}); await logEvent('contact', `${added} contact${added === 1 ? '' : 's'} charted at ${c.name} via Hunter.`, companyId); return { ok: true as const, added, found: (j.data?.emails ?? []).length };
 }
 export async function hunterVerify(contactId: number) {
@@ -62,6 +63,11 @@ export async function websiteContacts(companyId: number) {
   let added = 0; const skipped: string[] = [];
   for (const e of emails.slice(0, 15)) { const official = d && e.toLowerCase().endsWith('@' + d); if (!official && !(d === null)) { skipped.push(e); continue; }
     if (await addContact(companyId, { email: e, status: 'reported', source: 'company website / web search', emailSource: `appears in search text; ${official ? 'domain matches the company website' : 'company website not recorded, domain unchecked'}`, notes: 'Generic or published address. Confirm it before relying on it.', position: undefined })) added++; }
+  // Phones: only "+country code" numbers seen in text from a page on the company's own site (or any page if no website is recorded). Saved as unconfirmed lines, never as the company's main number.
+  const siteSeen = !d || urls.some(u => { const h = host(u); return h === d || !!h?.endsWith('.' + d); }); let phones = 0;
+  if (siteSeen) for (const n of findPhones(text).slice(0, 3)) {
+    if ((await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND phone=$2 UNION SELECT 1 FROM voyage_companies WHERE id=$1 AND phone=$2`, [companyId, n])).length) continue;
+    await q(`INSERT INTO voyage_contacts(company_id,name,email_status,source,notes,phone,phone_source) VALUES ($1,'Company line','none','company website / web search','Found in web search text. Confirm it before calling.',$2,'web search: appears in text, not confirmed')`, [companyId, n]); phones++; }
   const links = urls.filter(u => /career|crew|recruit|contact|about/i.test(u)).slice(0, 5);
-  return { ok: true as const, added, skippedOtherDomains: skipped.length, helpfulLinks: links };
+  return { ok: true as const, added: added + phones, phones, skippedOtherDomains: skipped.length, helpfulLinks: links };
 }
