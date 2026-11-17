@@ -17,7 +17,7 @@ function parseJson(text: string): any | null {
   try { return JSON.parse(m[0]); } catch { return null; }
 }
 
-const ask = (prompt: string, task: Task, sessionId: string) => generate(task, { contents: prompt, temperature: 0.1, sessionId });
+const ask = (prompt: string, task: Task, sessionId: string, deadline?: number) => generate(task, { contents: prompt, temperature: 0.1, sessionId, deadline });
 
 const rubricText = (cats: Cat[], bands: Band[], anchors: any[]) =>
   `CATEGORIES (each scored 1-5, all equal weight):\n${cats.map(c => `- ${c.key}: ${c.name}. ${c.descriptor}`).join('\n')}\n` +
@@ -29,7 +29,7 @@ const RULES = `Rules:
 - Every score needs 1-3 evidence quotes copied EXACTLY (word for word) from the CANDIDATE's answer. Do not paraphrase quotes. Do not reward confident delivery on its own. A safety-critical error must lower the relevant category.
 - If you cannot assess the technical content reliably, set basis to "insufficient" and say exactly what is missing. Do not guess.`;
 
-async function scoreQuestion(sq: any, turns: Turn[], cats: Cat[], bands: Band[], anchors: any[], searches: any[]) {
+async function scoreQuestion(sq: any, turns: Turn[], cats: Cat[], bands: Band[], anchors: any[], searches: any[], deadline?: number) {
   const t1 = cats.filter(c => c.tier === 1);
   const answer = turns.filter(t => t.role === 'candidate').map(t => t.text).join(' ');
   if (!answer.trim()) return { none: true as const };
@@ -45,7 +45,7 @@ async function scoreQuestion(sq: any, turns: Turn[], cats: Cat[], bands: Band[],
     `Reply with ONLY JSON: {"basis":"material"|"web"|"mixed"|"insufficient","supporting_excerpt_ids":[ids],"missing":"what was missing if insufficient, else empty","scores":{${t1.map(c => `"${c.key}":{"score":1-5,"explanation":"...","evidence":["exact quote"]}`).join(',')}},"gaps":["specific technical gaps the examiner exposed"],"safety_errors":["any safety-critical mistake, else empty"]}`;
   let last: any = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await ask(prompt + (attempt ? `\n\nYour previous reply had quotes that were not word-for-word in the candidate's answer or invalid fields. Fix this.` : ''), 'exam_score_question', sq.session_id);
+    const r = await ask(prompt + (attempt ? `\n\nYour previous reply had quotes that were not word-for-word in the candidate's answer or invalid fields. Fix this.` : ''), 'exam_score_question', sq.session_id, deadline);
     const j = parseJson(r.text); if (!j?.scores) continue;
     const ids = new Set((sq.material as any[]).map(e => e.id));
     let basis = j.basis as string;
@@ -90,12 +90,15 @@ async function scoreSessionLevel(cats: Cat[], bands: Band[], anchors: any[], tur
   return out;
 }
 
-export async function scoreSession(id: string): Promise<{ state: 'done' | 'running' | 'failed'; error?: string }> {
+// Marking is slow (about a minute a question) and the request has a 5-minute limit, so each request marks what fits, saves it, and says 'partial'. The page then asks again until it is done.
+const NEW_QUESTION_BUDGET_MS = 45_000; // no new question is started after this; one already started may take several minutes
+export async function scoreSession(id: string): Promise<{ state: 'done' | 'running' | 'failed' | 'partial'; error?: string; marked?: number; total?: number }> {
+  const t0 = Date.now();
   const [s] = await q<any>(`SELECT * FROM sessions WHERE id=$1`, [id]);
   if (!s) return { state: 'failed', error: 'Session not found' };
   if (s.status === 'completed') return { state: 'done' };
   const lock = await q(`UPDATE sessions SET ended_at=COALESCE(ended_at, now()), summary = jsonb_set(COALESCE(summary,'{}'),'{scoring_started}', to_jsonb(now()::text))
-    WHERE id=$1 AND status='in_progress' AND (summary->>'scoring_started' IS NULL OR (summary->>'scoring_started')::timestamptz < now() - interval '8 minutes') RETURNING id`, [id]);
+    WHERE id=$1 AND status='in_progress' AND (summary->>'scoring_started' IS NULL OR (summary->>'scoring_started')::timestamptz < now() - interval '6 minutes') RETURNING id`, [id]);
   if (!lock.length) return { state: 'running' };
 
   try {
@@ -116,10 +119,13 @@ export async function scoreSession(id: string): Promise<{ state: 'done' | 'runni
     const cache: Record<string, any> = s.summary?.qcache ?? {};
     const results = await pool(sqs, Number(process.env.SCORING_CONCURRENCY ?? 2), async sq => {
       if (cache[sq.id]) return cache[sq.id];
-      const r = await scoreQuestion(sq, turns.filter(t => t.session_question_id === sq.id), cats, bands, anchors, searches.filter(x => x.session_question_id === sq.id));
+      if (Date.now() - t0 > NEW_QUESTION_BUDGET_MS) return null; // out of time for this request: the next request carries on from the saved ones
+      const r = await scoreQuestion(sq, turns.filter(t => t.session_question_id === sq.id), cats, bands, anchors, searches.filter(x => x.session_question_id === sq.id), t0 + 270_000);
       if (r && !r.failed) await q(`UPDATE sessions SET summary = jsonb_set(COALESCE(summary,'{}'), ARRAY['qcache', $2::text], $3::jsonb) WHERE id=$1`, [id, String(sq.id), JSON.stringify(r)]);
       return r;
     });
+    const left = results.filter(r => r == null).length;
+    if (left) { await q(`UPDATE sessions SET summary = COALESCE(summary,'{}') - 'scoring_started' WHERE id=$1`, [id]); return { state: 'partial', marked: results.length - left, total: results.length }; }
     const seqNo = ((await q<any>(`SELECT COALESCE(max(completed_seq),0)+1 AS n FROM sessions`))[0]).n as number;
     const ctx = `Session: ${s.duration_min} min, ${sqs.length} main questions asked. Examiner correction nudges used: ${s.nudge_used}.`;
     const sessionScores = await scoreSessionLevel(cats, bands, anchors, turns, ctx, id);
