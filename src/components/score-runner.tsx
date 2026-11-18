@@ -14,11 +14,16 @@ export function ScoreRunner({ id, error }: { id: string; error?: string }) {
   const [err, setErr] = useState(error ?? ''); const [done, setDone] = useState<Done[]>([]); const [total, setTotal] = useState(0); const [note, setNote] = useState('');
   const run = async () => {
     setErr(''); setNote('');
+    let lost = 0; // consecutive times the server could not be reached or cut the request off
     try {
       for (const end = Date.now() + 3 * 3600_000; Date.now() < end;) {
-        const res = await fetch(`/api/sessions/${id}/score`, { method: 'POST' });
-        const j = await res.json().catch(() => null); // the platform answers in plain text when it cuts a request off
-        if (!j) return setErr('That marking request ran out of time. Questions already marked are kept. Press Try marking again.');
+        let j: any = null;
+        try { const res = await fetch(`/api/sessions/${id}/score`, { method: 'POST' }); j = await res.json().catch(() => null); } catch { /* connection dropped */ } // the platform answers in plain text when it cuts a request off
+        if (!j) { // nothing is lost: marked questions are saved, so just try again a few times
+          if (++lost > 6) return setErr('Could not reach the server. Check your connection, then press Try marking again. Questions already marked are kept.');
+          setNote('Lost the connection to the server. Trying again in 10 seconds…'); await sleep(10_000); continue;
+        }
+        lost = 0;
         if (j.done) { setDone(j.done); setTotal(j.total ?? 0); }
         if (j.state === 'done') return router.refresh();
         if (j.state === 'failed') return setErr(j.error ?? 'Marking failed');
@@ -28,7 +33,7 @@ export function ScoreRunner({ id, error }: { id: string; error?: string }) {
           if (wait > 20 * 60_000) return setErr(`${j.message} The ${j.marked ?? 0} questions already marked are saved. Come back then and press Try marking again.`);
           setNote(j.message); await sleep(Math.min(Math.max(wait, 5000), 10 * 60_000)); continue;
         }
-        await sleep(4000); // another request is already marking
+        setNote(''); await sleep(4000); // another request is already marking
       }
       setErr('Marking is taking too long. Questions already marked are kept. Press Try marking again.');
     } catch (e: any) { setErr(String(e?.message ?? e)); }

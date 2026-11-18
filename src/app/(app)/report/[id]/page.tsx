@@ -15,7 +15,7 @@ export default async function Report({ params }: { params: Promise<{ id: string 
   const [s] = await q<any>(`SELECT * FROM sessions WHERE id=$1`, [id]);
   if (!s) notFound();
   if (s.mode === 'human') redirect(`/human/${id}`);
-  if (s.status === 'in_progress') return <><PageTitle eyebrow="Session report" title="Marking" /><ScoreRunner id={id} error={s.summary?.scoring_error} /></>;
+  if (s.status === 'in_progress') return <><PageTitle eyebrow="Session report" title="Marking" /><ScoreRunner id={id} /></>;
   if (s.status === 'abandoned') return <><PageTitle eyebrow="Session report" title="No answers recorded" /><p className="text-muted-foreground">The exam ended before you gave an answer, so there is nothing to mark and nothing was added to your progress. <Link className="text-deep underline" href="/">Start again</Link>.</p></>;
 
   const cats = await q<any>(`SELECT key,tier,name FROM rubric_categories WHERE active ORDER BY tier,sort`);

@@ -129,7 +129,7 @@ export async function scoreSession(id: string): Promise<ScoreState> {
   const [s] = await q<any>(`SELECT * FROM sessions WHERE id=$1`, [id]);
   if (!s) return { state: 'failed', error: 'Session not found' };
   if (s.status === 'completed') return { state: 'done' };
-  const lock = await q(`UPDATE sessions SET ended_at=COALESCE(ended_at, now()), summary = jsonb_set(COALESCE(summary,'{}'),'{scoring_started}', to_jsonb(now()::text))
+  const lock = await q(`UPDATE sessions SET ended_at=COALESCE(ended_at, now()), summary = jsonb_set(COALESCE(summary,'{}') - 'scoring_error','{scoring_started}', to_jsonb(now()::text))
     WHERE id=$1 AND status='in_progress' AND (summary->>'scoring_started' IS NULL OR (summary->>'scoring_started')::timestamptz < now() - interval '6 minutes') RETURNING id`, [id]);
   if (!lock.length) return { state: 'running' };
 
