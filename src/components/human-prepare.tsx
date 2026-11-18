@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/bits';
 import { Wave } from '@/components/maritime';
 import { cn } from '@/lib/utils';
 
-type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_id: number | null; mastery: string };
+type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; mastery: string };
 const api = (id: string, p: string, init?: RequestInit) => fetch(`/api/hl/${id}/${p}`, init).then(async r => ({ ok: r.ok, j: await r.json() }));
 const post = (id: string, p: string, body: unknown, method = 'POST') => api(id, p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -50,6 +50,7 @@ function PackReview({ id, qid, onDone }: { id: string; qid: number; onDone: () =
 export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'owner' | 'guest'; arrangement: string }) {
   const router = useRouter(); const owner = role === 'owner';
   const [qs, setQs] = useState<Q[]>([]); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const [swapMsg, setSwapMsg] = useState('');
   const [note, setNote] = useState(''); const [prog, setProg] = useState(''); const stop = useRef(false);
   const [open, setOpen] = useState<number | null>(null); const [picker, setPicker] = useState<{ mode: 'add' | 'replace'; ord?: number } | null>(null);
   const [term, setTerm] = useState(''); const [res, setRes] = useState<any[]>([]);
@@ -58,7 +59,13 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
   useEffect(() => { load(); if (owner) api(id, 'invite').then(r => setInvSt(r.j.invite)); }, [id, owner, load]);
   useEffect(() => { if (!picker) return; const t = setTimeout(async () => { const r = await api(id, `plan?search=${encodeURIComponent(term)}`); setRes(r.j.results ?? []); }, 250); return () => clearTimeout(t); }, [term, picker, id]);
 
-  const act = async (b: any) => { setBusy(b.action); setErr(''); const r = await post(id, 'plan', b); if (r.ok) setQs(r.j.questions); else setErr(r.j.error); setBusy(''); };
+  const act = async (b: any) => {
+    setBusy(b.action); setErr(''); if (b.action === 'swap') setSwapMsg('');
+    const r = await post(id, 'plan', b);
+    if (r.ok) { setQs(r.j.questions); if (r.j.swap?.ok) setSwapMsg(`Swapped "${r.j.swap.from.text.slice(0, 60)}" for "${r.j.swap.to.text.slice(0, 60)}". ${r.j.swap.to.state === 'approved' ? 'It already has an approved pack.' : r.j.swap.to.state === 'draft' ? 'It already has a draft pack to review.' : 'Press Draft pack for it.'}`); }
+    else setErr(r.j.error);
+    setBusy('');
+  };
   // Waits in one-second steps so "Stop" works straight away.
   const nap = async (ms: number) => { for (const end = Date.now() + ms; Date.now() < end && !stop.current;) await new Promise(r => setTimeout(r, 1000)); };
   // Drafts one pack. Google being busy is not a failure: wait until the time the server gives, then ask again. Returns null when drafted, or the reason it could not be.
@@ -104,6 +111,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
         <Button variant="outline" onClick={() => { setPicker({ mode: 'add' }); setTerm(''); }}><Plus className="mr-2 size-4" />Add a question</Button>
         {owner && <Button variant="outline" disabled={!!busy} onClick={draftAll}>{busy === 'draftall' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}Draft all missing packs</Button>}
       </div>
+      {swapMsg && <p role="status" className="rounded-lg border bg-white p-3 text-sm text-muted-foreground">{swapMsg}</p>}
       {err && <p role="alert" className="rounded-lg border border-destructive/40 bg-white p-3 text-sm text-destructive">{err}</p>}
       {(prog || note) && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3 text-sm text-muted-foreground"><p>{prog}{prog && note ? ' · ' : ''}{note}</p><Button size="sm" variant="outline" onClick={() => { stop.current = true; }}>Stop</Button></div>}
 
@@ -123,6 +131,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
                 <Button size="icon" variant="ghost" aria-label="Move down" disabled={x.ord === qs.length || !!busy} onClick={() => act({ action: 'move', ord: x.ord, dir: 'down' })}><ArrowDown className="size-4" /></Button>
                 <Button size="sm" variant="outline" onClick={() => { setPicker({ mode: 'replace', ord: x.ord }); setTerm(x.topic_code); }}>Replace</Button>
                 <Button size="icon" variant="ghost" aria-label="Remove question" onClick={() => act({ action: 'remove', ord: x.ord })}><Trash2 className="size-4" /></Button>
+                {owner && ((x.pack_status === 'draft' && x.pack_insufficient) || x.pack_status === 'rejected') && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act({ action: 'swap', ord: x.ord })}>{busy === 'swap' ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}Swap for another</Button>}
                 {owner && (x.pack_status === 'draft'
                   ? <Button size="sm" className="bg-navy" onClick={() => setOpen(open === x.ord ? null : x.ord)}>{open === x.ord ? 'Hide pack' : 'Review pack'}</Button>
                   : x.pack_status === 'approved' ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => draft(x.question_id)}>Draft a new version</Button>

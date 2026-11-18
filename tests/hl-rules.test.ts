@@ -48,3 +48,11 @@ test('H-02: the set of files that read the frozen pack text is exactly the revie
     'src/app/api/hl/[id]/ai/route.ts', 'src/app/api/hl/[id]/review/route.ts', 'src/app/api/hl/[id]/start/route.ts', 'src/app/human/[id]/report/page.tsx',
     'src/components/human-review.tsx', 'src/lib/hl-finalize.ts', 'src/lib/hl-state.ts'].sort());
 });
+
+// Fast-start Step 2: automatic swap is owner-only (it can lead to more Google requests) and works through its own helper; Replace keeps its own code.
+test('the swap action requires the owner and uses the swap helper; Replace is unchanged and does not touch swap columns', () => {
+  const s = read(PLAN), post = fn(s, 'POST');
+  assert.match(post, /action === 'swap'[\s\S]{0,200}need\(id, 'owner'\)[\s\S]{0,200}swapSlot\(/);
+  const replace = post.slice(post.indexOf("b.action === 'replace'"), post.indexOf("b.action === 'add'"));
+  assert.ok(replace.length > 50 && !/swap/.test(replace), 'Replace must stay as it was');
+});

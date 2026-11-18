@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { need } from '@/lib/hl';
 import { planSession } from '@/lib/select';
+import { swapSlot, type SwapResult } from '@/lib/hl-plan';
 
 export const maxDuration = 60;
 
 const LIST = `SELECT sq.ord, sq.question_id, sq.question_text AS text, sq.topic_code, t.title AS topic_title, sq.is_repeat, sq.times_asked_before, qu.kind, qu.source_ref,
   (SELECT status FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status,
   (SELECT id FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_id,
+  (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
   COALESCE(tm.status,'Not yet tested') AS mastery
   FROM session_questions sq JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code LEFT JOIN topic_mastery tm ON tm.topic_code=sq.topic_code
   WHERE sq.session_id=$1 ORDER BY sq.ord`;
@@ -37,13 +39,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny;
   const [h] = await q<any>(`SELECT phase FROM hl_sessions WHERE session_id=$1`, [id]);
   if (h.phase !== 'prepare') return NextResponse.json({ error: 'The viva has already started' }, { status: 409 });
-  const b = await req.json();
+  const b = await req.json(); let swapped: SwapResult | null = null;
   try {
     if (b.action === 'regenerate') {
       const [s] = await q<any>(`SELECT main_q_target, new_ratio FROM sessions WHERE id=$1`, [id]);
       const { planned } = await planSession(s.main_q_target, s.new_ratio);
       await q(`DELETE FROM session_questions WHERE session_id=$1`, [id]);
       for (const [i, p] of planned.entries()) await q(`INSERT INTO session_questions(session_id,ord,question_id,topic_code,is_repeat,times_asked_before,question_text,question_version) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT version FROM questions WHERE id=$3))`, [id, i + 1, p.question_id, p.topic_code, p.is_repeat, p.times_asked_before, p.text]);
+    } else if (b.action === 'swap') { // automatic swap: owner only, because each swap can lead to another pack being drafted
+      const o = await need(id, 'owner'); if ('deny' in o) return o.deny;
+      swapped = await swapSlot(id, Number(b.ord)); if (!swapped.ok) return NextResponse.json({ error: swapped.error }, { status: 409 });
     } else if (b.action === 'replace') {
       const [x, n] = await setQ(id, b.ord, b.questionId);
       await q(`UPDATE session_questions SET question_id=$3, topic_code=$4, question_text=$5, question_version=$6, times_asked_before=$7, is_repeat=false WHERE session_id=$1 AND ord=$2`, [id, b.ord, x.id, x.topic_code, x.text, x.version, n]);
@@ -57,5 +62,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await q(`UPDATE session_questions SET ord = CASE WHEN ord=$2 THEN $3 ELSE $2 END WHERE session_id=$1 AND ord IN ($2,$3)`, [id, o, t]);
     } else return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (e: any) { return NextResponse.json({ error: String(e.message) }, { status: 400 }); }
-  return NextResponse.json({ questions: await q(LIST, [id]) });
+  return NextResponse.json({ questions: await q(LIST, [id]), ...(swapped ? { swap: swapped } : {}) });
 }
