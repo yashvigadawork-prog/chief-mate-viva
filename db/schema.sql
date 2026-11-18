@@ -315,3 +315,7 @@ ALTER TABLE hl_sessions ADD COLUMN IF NOT EXISTS rec_part int NOT NULL DEFAULT 0
 -- Every model call's token use, by task (see AI_RULES.md). Also created on first use by src/lib/ai.ts.
 CREATE TABLE IF NOT EXISTS ai_usage (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), task text NOT NULL, model text, key_no int, session_id text,
   input int, cached int, thinking int, output int, total int, ms int, ok boolean NOT NULL DEFAULT true, error text, note text);
+
+-- Human viva fast start: automatic swap of questions whose pack cannot be built (also created on first use by src/lib/hl-plan.ts).
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swap_count int NOT NULL DEFAULT 0;
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swapped_from jsonb NOT NULL DEFAULT '[]';

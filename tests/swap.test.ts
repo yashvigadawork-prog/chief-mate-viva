@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSwap, swapAllowed, SWAP_CAP_PER_QUESTION, SWAP_CAP_PER_VIVA, type Cand } from '../src/lib/swap.ts';
+import { pickSwap, scoreOf, swapAllowed, SWAP_CAP_PER_QUESTION, SWAP_CAP_PER_VIVA, type Cand } from '../src/lib/swap.ts';
 
 const c = (id: number, o: Partial<Cand> = {}): Cand => ({ id, text: `A reasonable question number ${id}`, kind: 'supplied', approved: false, draftOk: false, failedRecently: false, inViva: false, swappedOut: false, ...o });
 const first = () => 0;
@@ -29,4 +29,14 @@ test('the caps stop swapping, with a message that tells the owner what to do', (
   assert.deepEqual(swapAllowed(0, 0), { ok: true }); assert.deepEqual(swapAllowed(SWAP_CAP_PER_QUESTION - 1, SWAP_CAP_PER_VIVA - 1), { ok: true });
   const a = swapAllowed(SWAP_CAP_PER_QUESTION, 0); assert.ok(!a.ok && /Replace/.test(a.why));
   const b = swapAllowed(0, SWAP_CAP_PER_VIVA); assert.ok(!b.ok && /automatic swaps/.test(b.why));
+});
+
+test('a question not asked before beats an asked-before one even when the asked-before one already has an approved pack', () => {
+  assert.equal(pickSwap([c(1, { approved: true, askedBefore: true }), c(2)], first)!.id, 2);
+  assert.equal(pickSwap([c(1, { approved: true, askedBefore: true })], first)!.id, 1, 'but if nothing fresh is left, the ready one is still usable');
+});
+test('among questions not asked before, a ready pack still beats a draft and a draft beats none', () => {
+  assert.equal(pickSwap([c(1), c(2, { draftOk: true }), c(3, { approved: true })], first)!.id, 3);
+  assert.ok(scoreOf(c(1, { askedBefore: false })) > scoreOf(c(1, { approved: true, askedBefore: true })));
+  assert.equal(scoreOf(c(1)), scoreOf(c(1, { askedBefore: false })), 'left out means not asked');
 });

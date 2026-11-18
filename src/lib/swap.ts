@@ -11,6 +11,7 @@ export type Cand = {
   failedRecently: boolean;  // its latest pack was insufficient or rejected in the last 14 days
   inViva: boolean;          // already one of this viva's questions
   swappedOut: boolean;      // already swapped out of this slot (never swap back)
+  askedBefore?: boolean;    // asked in an earlier completed session (left out = not asked)
 };
 
 export function swapAllowed(slotSwaps: number, vivaSwaps: number): { ok: true } | { ok: false; why: string } {
@@ -20,12 +21,14 @@ export function swapAllowed(slotSwaps: number, vivaSwaps: number): { ok: true } 
 }
 
 const rank = (c: Cand) => (c.approved ? 3 : c.draftOk ? 2 : 1);
-// The best candidate, or null when the topic has nothing suitable left. Ready packs first, then drafts, then fresh questions; real surveyor questions before syllabus-built ones.
-// An approved pack always makes a question usable, even if an older pack for it failed. `rnd` is injectable so tests are deterministic.
+// Higher is better. A question not asked before always beats one that was (a viva is for coverage, so ready packs must not make the same few questions come back every time);
+// then a ready pack beats a draft, a draft beats a fresh pack-less question; real surveyor questions come before syllabus-built ones.
+export const scoreOf = (c: Cand) => (c.askedBefore ? 0 : 10) + rank(c) * 2 + (c.kind === 'supplied' ? 1 : 0);
+// The best candidate, or null when the topic has nothing suitable left. An approved pack always makes a question usable, even if an older pack for it failed.
+// `rnd` is injectable so tests are deterministic.
 export function pickSwap(cands: Cand[], rnd: () => number = Math.random): Cand | null {
   const ok = cands.filter(c => !c.inViva && !c.swappedOut && (c.approved || !c.failedRecently) && (c.kind !== 'supplied' || c.text.length >= 12));
   if (!ok.length) return null;
-  const score = (c: Cand) => rank(c) * 2 + (c.kind === 'supplied' ? 1 : 0);
-  const best = Math.max(...ok.map(score)), top = ok.filter(c => score(c) === best);
+  const best = Math.max(...ok.map(scoreOf)), top = ok.filter(c => scoreOf(c) === best);
   return top[Math.min(top.length - 1, Math.floor(rnd() * top.length))];
 }

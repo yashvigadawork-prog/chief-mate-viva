@@ -1,13 +1,14 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, RefreshCw, Search, ShieldCheck, Trash2, X, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/bits';
 import { Wave } from '@/components/maritime';
 import { cn } from '@/lib/utils';
+import { planRound, progressText, slotState } from '@/lib/setup-plan';
 
-type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; mastery: string };
+type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; swap_count: number; mastery: string };
 const api = (id: string, p: string, init?: RequestInit) => fetch(`/api/hl/${id}/${p}`, init).then(async r => ({ ok: r.ok, j: await r.json() }));
 const post = (id: string, p: string, body: unknown, method = 'POST') => api(id, p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -51,7 +52,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
   const router = useRouter(); const owner = role === 'owner';
   const [qs, setQs] = useState<Q[]>([]); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
   const [swapMsg, setSwapMsg] = useState('');
-  const [note, setNote] = useState(''); const [prog, setProg] = useState(''); const stop = useRef(false);
+  const [note, setNote] = useState(''); const [prog, setProg] = useState(''); const stop = useRef(false); const sawWait = useRef(false);
   const [open, setOpen] = useState<number | null>(null); const [picker, setPicker] = useState<{ mode: 'add' | 'replace'; ord?: number } | null>(null);
   const [term, setTerm] = useState(''); const [res, setRes] = useState<any[]>([]);
   const [inv, setInv] = useState<{ path: string; pin: string } | null>(null); const [invSt, setInvSt] = useState<any>(null);
@@ -76,8 +77,9 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
       try { r = await post(id, 'packs', { questionId: qid }); } catch { r = null; } // a dropped connection, or the platform cutting the request off in plain text
       if (!r) { if (++lost > 6) return 'Could not reach the server. Check your connection and try again.'; setNote('Lost the connection to the server. Trying again in 10 seconds…'); await nap(10_000); continue; }
       lost = 0;
+      if (r.j.already) { setNote('This pack is already being drafted. Checking again shortly…'); await nap(8000); setNote(''); return null; } // another tap or tab is drafting it: never start a second draft
       if (r.j.wait) {
-        const wait = r.j.retryAt - Date.now();
+        sawWait.current = true; const wait = r.j.retryAt - Date.now();
         if (wait > 20 * 60_000) return r.j.message;
         setNote(`${r.j.message} Waiting, then trying again. Keep this page open.`); await nap(Math.min(Math.max(wait, 5000), 10 * 60_000)); continue;
       }
@@ -96,6 +98,37 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
     }
     setProg(''); setNote(''); if (failed.length) setErr(`${failed.length} of ${todo.length} packs could not be drafted. ${failed[0]}`); setBusy('');
   }
+  // "Make me a viva": pick the questions, then run rounds until every slot is ready or stuck. Swaps first (instant), then up to 2 drafts at once (1 after Google has said it is busy).
+  // Each question is tried a bounded number of times (the planner and the swap caps), so this always ends.
+  async function makeViva() {
+    stop.current = false; sawWait.current = false; setBusy('makeviva'); setErr(''); setSwapMsg(''); setProg('Choosing questions…');
+    const gaveUp = new Set<number>(), swaps: string[] = []; let width = 2, slots: Q[] = [], last = planRound([], { width, gaveUp });
+    try {
+      const r = await post(id, 'plan', { action: 'auto_setup' }); if (!r.ok) { setErr(r.j.error); return; }
+      slots = r.j.questions; setQs(slots);
+      for (let guard = 0; guard < 40 && !stop.current; guard++) {
+        last = planRound(slots, { width, gaveUp }); setProg(progressText(slots, gaveUp)); if (last.done) break;
+        for (const ord of last.swap) {
+          const sw = await post(id, 'plan', { action: 'swap', ord });
+          if (sw.ok && sw.j.swap?.ok) { slots = sw.j.questions; setQs(slots); swaps.push(`"${sw.j.swap.from.text.slice(0, 50)}" for "${sw.j.swap.to.text.slice(0, 50)}"`); }
+          else { const sl = slots.find(x => x.ord === ord); if (sl) gaveUp.add(sl.question_id); }
+        }
+        const drafts = last.draft.map(ord => slots.find(x => x.ord === ord)).filter((x): x is Q => !!x);
+        const results = await Promise.all(drafts.map(x => draftOne(x.question_id)));
+        results.forEach((e, i) => { if (e && !stop.current) gaveUp.add(drafts[i].question_id); }); // could not be drafted at all: never retried in this run
+        if (sawWait.current) width = 1;
+        const l = await api(id, 'plan'); if (l.ok) { slots = l.j.questions; setQs(slots); }
+      }
+      const ready = slots.filter(x => slotState(x, gaveUp) === 'ready'), review = ready.filter(x => x.pack_status === 'draft').length;
+      setProg(`${ready.length} of ${slots.length} questions ready`);
+      if (swaps.length) setSwapMsg(`Swapped ${swaps.length}: ${swaps.join('; ')}.`);
+      const stuck = planRound(slots, { width, gaveUp }).stuck;
+      if (stop.current) setErr(`Stopped. ${ready.length} of ${slots.length} questions are ready.`);
+      else if (stuck.length) setErr(`${stuck.length} question${stuck.length > 1 ? 's' : ''} could not be prepared (questions ${stuck.map(x => x.ord).join(', ')}). ${stuck[0].why}`);
+      else if (review) setSwapMsg(m => `${m ? m + ' ' : ''}All ${slots.length} questions have packs. ${review} ${review > 1 ? 'are drafts' : 'is a draft'} waiting for your review.`);
+      else setSwapMsg(m => `${m ? m + ' ' : ''}All ${slots.length} questions are ready.`);
+    } finally { setNote(''); await load(); setBusy(''); setTimeout(() => setProg(''), 4000); }
+  }
   async function start() { setBusy('start'); const r = await post(id, 'start', {}); if (!r.ok) { setErr(r.j.error); setBusy(''); return; } router.push(`/human/${id}/examiner`); }
   const makeInvite = async () => { const r = await post(id, 'invite', {}); if (r.ok) { setInv(r.j); setInvSt({ status: 'active', failed_attempts: 0 }); } };
   const ready = qs.length > 0 && qs.every(x => x.pack_status === 'approved');
@@ -107,6 +140,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
         <p className="mt-3 max-w-3xl text-sm text-muted-foreground">These questions are recommended from your weak, improving and untested topics. {owner ? 'You' : 'The examiner'} can accept, replace, remove, add or reorder. Every question needs an approved reference pack before it can be used.</p></div>
 
       <div className="flex flex-wrap gap-2">
+        {owner && <Button className="bg-navy" disabled={!!busy} onClick={makeViva}>{busy === 'makeviva' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Zap className="mr-2 size-4" />}Make me a viva</Button>}
         <Button variant="outline" disabled={!!busy} onClick={() => act({ action: 'regenerate' })}>{busy === 'regenerate' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCw className="mr-2 size-4" />}Regenerate recommendations</Button>
         <Button variant="outline" onClick={() => { setPicker({ mode: 'add' }); setTerm(''); }}><Plus className="mr-2 size-4" />Add a question</Button>
         {owner && <Button variant="outline" disabled={!!busy} onClick={draftAll}>{busy === 'draftall' ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}Draft all missing packs</Button>}

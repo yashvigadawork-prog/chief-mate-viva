@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { need } from '@/lib/hl';
-import { draftPack } from '@/lib/hl-pack';
+import { draftPack, withDraftLock } from '@/lib/hl-pack';
 import { AiWait } from '@/lib/ai';
 
 export const maxDuration = 300;
@@ -17,7 +17,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params; const a = await need(id, 'owner'); if ('deny' in a) return a.deny;
   const { questionId } = await req.json();
-  try { const r = await draftPack(Number(questionId)); return NextResponse.json({ packId: r.id, version: r.version, insufficient: r.pack.insufficient }); }
+  try {
+    const r = await withDraftLock(Number(questionId), () => draftPack(Number(questionId)));
+    if (r === 'busy') return NextResponse.json({ already: true }); // someone else is drafting this question right now: do not start a second draft
+    return NextResponse.json({ packId: r.id, version: r.version, insufficient: r.pack.insufficient });
+  }
   catch (e: any) {
     if (e instanceof AiWait) return NextResponse.json({ wait: true, retryAt: e.retryAt, message: e.message }); // Google is busy: not a failure, the page waits until retryAt and asks again
     return NextResponse.json({ error: String(e.message) }, { status: 502 });

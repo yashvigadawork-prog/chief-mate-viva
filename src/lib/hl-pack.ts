@@ -30,6 +30,17 @@ export async function gatherSources(qu: any): Promise<{ srcs: Src[]; cached: boo
   return { srcs, cached: false };
 }
 
+// Only one draft per question at a time. Two taps, two tabs, or the one-click setup running beside a manual "Draft pack" used to draft the same question twice (two Google requests, two packs).
+// The lock expires after 5 minutes, so a draft that was cut off never blocks the question for good.
+let lockReady: Promise<unknown> | null = null;
+const ensureLock = () => (lockReady ??= q(`CREATE TABLE IF NOT EXISTS hl_pack_lock (question_id int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())`).catch(() => { lockReady = null; }));
+export async function withDraftLock<T>(questionId: number, fn: () => Promise<T>): Promise<T | 'busy'> {
+  await ensureLock();
+  const got = await q(`INSERT INTO hl_pack_lock(question_id, at) VALUES ($1, now()) ON CONFLICT (question_id) DO UPDATE SET at=now() WHERE hl_pack_lock.at < now() - interval '5 minutes' RETURNING question_id`, [questionId]);
+  if (!got.length) return 'busy';
+  try { return await fn(); } finally { await q(`DELETE FROM hl_pack_lock WHERE question_id=$1`, [questionId]).catch(() => {}); }
+}
+
 // Writes one pack from the given sources (one request to the model, a second only if its reply was unusable).
 async function writePack(qu: any, srcs: Src[]) {
   const notes = (qu.notes as string[]).length ? `\nUNVERIFIED notes written by past candidates (never a source for facts, only hints for follow-ups):\n- ${(qu.notes as string[]).join('\n- ')}` : '';

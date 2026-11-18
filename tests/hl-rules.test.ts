@@ -56,3 +56,11 @@ test('the swap action requires the owner and uses the swap helper; Replace is un
   const replace = post.slice(post.indexOf("b.action === 'replace'"), post.indexOf("b.action === 'add'"));
   assert.ok(replace.length > 50 && !/swap/.test(replace), 'Replace must stay as it was');
 });
+
+test('auto setup is owner-only, regenerate is unchanged, and the packs route lets only one draft per question run', () => {
+  const post = fn(read(PLAN), 'POST');
+  assert.match(post, /action === 'auto_setup'[\s\S]{0,200}need\(id, 'owner'\)[\s\S]{0,300}planWithPacks\(/);
+  const regen = post.slice(post.indexOf("b.action === 'regenerate'"), post.indexOf("b.action === 'auto_setup'"));
+  assert.match(regen, /planSession\(/); assert.doesNotMatch(regen, /planWithPacks/, 'Regenerate must keep the plain plan');
+  assert.match(fn(read(PACKS), 'POST'), /withDraftLock\(/);
+});
