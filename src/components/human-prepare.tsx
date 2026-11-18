@@ -30,7 +30,7 @@ function PackReview({ id, qid, onDone }: { id: string; qid: number; onDone: () =
       <ul className="mt-1 space-y-1 text-sm">{P[k].map((x: any, i: number) => { const key = `${k}:${i}`, off = rm.includes(key); return (
         <li key={i} className={cn('flex items-start gap-2', off && 'opacity-40 line-through')}>
           <input type="checkbox" aria-label="Remove this item" className="mt-1" checked={off} onChange={() => setRm(off ? rm.filter(z => z !== key) : [...rm, key])} />
-          <span>{x.text}{x.src && <Chips s={x.src} />}{x.targets && <span className="ml-1 text-xs text-muted-foreground">(tests {x.targets.join(', ')})</span>}</span></li>); })}</ul></div>);
+          <span title={x.quote ? `Quote from the source: “${x.quote}”` : undefined}>{x.text}{x.src && <Chips s={x.src} />}{P.checks && x.quote_ok === false && <span className="ml-1 text-xs font-semibold text-destructive" title="This item's quote was not found word for word in the source it cites">⚠ check</span>}{x.targets && <span className="ml-1 text-xs text-muted-foreground">(tests {x.targets.join(', ')})</span>}</span></li>); })}</ul></div>);
   async function decide(decision: string) {
     setBusy(true); setErr(''); const r = await post(id, 'packs', { packId: d.id, decision, removeItems: rm }, 'PUT');
     if (!r.ok) { setErr(r.j.error); setBusy(false); return; } onDone();
@@ -38,6 +38,9 @@ function PackReview({ id, qid, onDone }: { id: string; qid: number; onDone: () =
   return (
     <div className="mt-3 rounded-lg border bg-white p-4">
       <p className="text-xs text-muted-foreground">Check each point against its source (hover a source tag). Tick anything wrong to remove it. Blue tags = your study material, amber = web.</p>
+      {P.checks && (P.checks.ok
+        ? <p role="status" className="mt-2 rounded bg-[#dcefe5] p-2 text-sm text-st-strong">Automatic checks passed: all {P.checks.items} items have a quote that appears word for word in their source, no figure is missing from its source, and no item relies only on the web.</p>
+        : <div role="status" className="mt-2 rounded bg-[#f6ecd6] p-2 text-sm text-st-improving"><p className="font-medium">Automatic checks found {P.checks.reasons.length} thing{P.checks.reasons.length > 1 ? 's' : ''} to look at:</p><ul className="ml-4 list-disc">{P.checks.reasons.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul></div>)}
       {P.insufficient && <p className="mt-2 rounded bg-[#f6e3e3] p-2 text-sm text-st-weak">The sources support too little to build a trustworthy pack. You cannot approve this draft; try drafting again or replace the question.</p>}
       <List k="model_answer" title="Model answer" /><List k="essential_points" title="Essential points" /><List k="regulations" title="Regulations and codes" /><List k="technical_details" title="Technical details" /><List k="common_mistakes" title="Common mistakes" /><List k="follow_ups" title="Prepared follow-ups" />
       {P.marking_guidance && <div className="mt-3 text-sm"><h4 className="text-xs font-semibold uppercase tracking-wider text-brass">Marking guidance</h4>{Object.entries(P.marking_guidance).map(([k, v]) => <p key={k}><b className="capitalize">{k}:</b> {String(v)}</p>)}</div>}

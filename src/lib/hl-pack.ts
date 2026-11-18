@@ -1,7 +1,8 @@
 import { q } from './db';
 import { retrievePack } from './pack-search';
 import { expandAcronyms } from './glossary';
-import { shouldRetryWithWeb } from './pack-rules';
+import { assemblePack, checkPack, shouldRetryWithWeb } from './pack-rules';
+import { packPrompt } from './pack-prompt';
 import { webSearch } from './websearch';
 import { generate } from './ai';
 
@@ -41,34 +42,17 @@ export async function withDraftLock<T>(questionId: number, fn: () => Promise<T>)
   try { return await fn(); } finally { await q(`DELETE FROM hl_pack_lock WHERE question_id=$1`, [questionId]).catch(() => {}); }
 }
 
-// Writes one pack from the given sources (one request to the model, a second only if its reply was unusable).
-async function writePack(qu: any, srcs: Src[]) {
-  const notes = (qu.notes as string[]).length ? `\nUNVERIFIED notes written by past candidates (never a source for facts, only hints for follow-ups):\n- ${(qu.notes as string[]).join('\n- ')}` : '';
-  const prompt = `You are preparing a PRIVATE reference pack so a non-expert friend can examine a Chief Mate (Function 2, cargo handling and stowage) oral candidate.
-QUESTION (exact wording): ${qu.text}
-SYLLABUS TOPIC: ${qu.topic_code} ${qu.topic_title}
-
-SOURCES (the ONLY allowed basis for facts):
-${srcs.map(s => `[${s.id}] ${s.label}\n${s.text}`).join('\n\n') || '(none)'}${notes}
-
-Rules: use ONLY the sources above for every fact. Cite source ids in "src" for every item. Do not use your own memory for technical facts, numbers, regulation or code references. If the sources do not support something, leave it out; if they support almost nothing, set "insufficient": true and return few or no items. Write plainly so a non-expert can follow. Follow-ups must test a specific essential point (list its index in "targets", 0-based).
-Reply with ONLY JSON:
-{"insufficient":false,"model_answer":[{"text":"...","src":["M1"]}],"essential_points":[{"text":"...","src":["M1"]}],"regulations":[{"text":"regulation/code/convention and what it requires","src":["M2"]}],"technical_details":[{"text":"...","src":["M1"]}],"common_mistakes":[{"text":"...","src":["M1"]}],"follow_ups":[{"text":"...","targets":[0]}],"marking_guidance":{"technical":"what earns each score for technical accuracy and code citing","judgement":"what earns each score for practical judgement","safety":"what earns each score for safety and risk recognition"},"performance_indicators":["..."]}`;
+// Writes one pack from the given sources (one request to the model, a second only if its reply was unusable), then runs the automatic checks on it.
+// PACK_QUOTES=1 turns on the quote version (prompt + checks). It is OFF until the real-pack test has passed (AI_RULES.md rule 3), so deploying changes nothing about how packs are written.
+export const packQuotesOn = () => process.env.PACK_QUOTES === '1';
+export async function writePack(qu: any, srcs: Src[], quotes = packQuotesOn()) {
+  const prompt = packPrompt(qu, srcs, quotes);
   let j: any = null;
   for (let a = 0; a < 2 && !j?.essential_points; a++)
     j = parse((await generate('hl_pack', { contents: prompt })).text);
   if (!j) throw new Error('The drafting step did not return a usable pack. Try again.');
-  const ids = new Set(srcs.map(s => s.id));
-  const clean = (arr: any[]) => (arr ?? []).map(x => ({ text: String(x.text ?? '').trim(), src: (x.src ?? []).filter((s: string) => ids.has(s)) })).filter(x => x.text && x.src.length);
-  const essential = clean(j.essential_points).map((x, i) => ({ id: `p${i + 1}`, ...x }));
-  return {
-    insufficient: !!j.insufficient || essential.length < 2,
-    model_answer: clean(j.model_answer), essential_points: essential, regulations: clean(j.regulations),
-    technical_details: clean(j.technical_details), common_mistakes: clean(j.common_mistakes),
-    follow_ups: (j.follow_ups ?? []).map((f: any, i: number) => ({ id: `f${i + 1}`, text: String(f.text ?? '').trim(), targets: (f.targets ?? []).map((t: number) => essential[t]?.id).filter(Boolean) })).filter((f: any) => f.text && f.targets.length),
-    marking_guidance: j.marking_guidance ?? {}, performance_indicators: (j.performance_indicators ?? []).map(String),
-    question: qu.text, topic: `${qu.topic_code} ${qu.topic_title}`,
-  };
+  const pack = assemblePack(j, srcs, qu, quotes);
+  return quotes ? { ...pack, checks: checkPack(pack, srcs) } : pack; // checks = what an automatic reviewer found wrong (empty list = nothing); stored with the pack
 }
 
 // Drafts a private examiner reference pack. Everything must cite a source (study material excerpt or web result).
