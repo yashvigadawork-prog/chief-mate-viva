@@ -8,9 +8,10 @@ const fromHits = (hits: Hit[], lead?: string) => hits.length
   ? { text: [lead, ...hits.map(h => `${h.title ?? h.url}: ${h.text}`)].filter(Boolean).join('\n').slice(0, 3500), sources: hits.map(h => ({ title: h.title, uri: h.url })) } : null;
 
 // Every service is optional: it is skipped if its key is not set. Order = priority.
+// 'google-grounding' asks the AI model to search. Google does not allow that on free keys, and every try cost a request from the daily allowance, so it only runs if WEB_GROUNDING is set (paid keys).
 const PROVIDERS: { name: string; key?: string; run: (q: string, key: string, task: Task) => Promise<{ text: string; sources: { title?: string; uri: string }[] } | null> }[] = [
-  { name: 'google-grounding', run: async (q, _k, task) => {
-      const { text, raw: r } = await generate(task, { contents: `Using Google Search, give a short factual answer, quoting the exact regulation, code or figure and where it comes from: ${q}`, tools: [{ googleSearch: {} }], temperature: 0 });
+  { name: 'google-grounding', key: process.env.WEB_GROUNDING, run: async (q, _k, task) => {
+      const { text, raw: r } = await generate(task, { contents: `Using Google Search, give a short factual answer, quoting the exact regulation, code or figure and where it comes from: ${q}`, tools: [{ googleSearch: {} }] });
       const gm: any = r.candidates?.[0]?.groundingMetadata;
       const sources = ((gm?.groundingChunks ?? []) as any[]).map(c => ({ title: c.web?.title, uri: c.web?.uri })).filter(s => s.uri);
       return text && sources.length ? { text, sources } : null; } },
@@ -42,7 +43,7 @@ const downUntil = new Map<string, number>();
 export async function webSearch(query: string, task: Task = 'exam_search'): Promise<WebResult | null> {
   const tried: string[] = [];
   for (const p of PROVIDERS) {
-    if (p.name !== 'google-grounding' && !p.key) continue;
+    if (!p.key) continue;
     if ((downUntil.get(p.name) ?? 0) > Date.now()) { tried.push(`${p.name}: skipped (recently failed)`); continue; }
     try {
       const r = await p.run(query, p.key ?? '', task);
@@ -53,4 +54,4 @@ export async function webSearch(query: string, task: Task = 'exam_search'): Prom
   return null;
 }
 
-export const configuredProviders = () => PROVIDERS.filter(p => p.name === 'google-grounding' || p.key).map(p => p.name);
+export const configuredProviders = () => PROVIDERS.filter(p => p.key).map(p => p.name);

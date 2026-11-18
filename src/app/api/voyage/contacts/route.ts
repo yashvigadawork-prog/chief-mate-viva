@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { gate } from '@/lib/voyage/core';
 import { cleanPhone } from '@/lib/voyage/phone';
+import { classify } from '@/lib/voyage/relevance';
 import { hunterBalance, hunterSearch, hunterVerify, usage, websiteContacts } from '@/lib/voyage/providers';
 
 export const maxDuration = 120;
@@ -11,9 +12,17 @@ export async function POST(req: Request) {
   const g = await gate(); if (g) return g; const b = await req.json();
   try {
     if (b.action === 'add') { const e = b.email?.trim() || null; if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return NextResponse.json({ error: 'That email address is not valid.' }, { status: 400 });
-      const ph = b.phone?.trim() ? cleanPhone(b.phone) : null; if (b.phone?.trim() && !ph) return NextResponse.json({ error: BAD_PHONE }, { status: 400 });
+      const sure = b.purpose_pick === 'india_recruitment'; const ph = b.phone?.trim() ? cleanPhone(b.phone) : null; if (b.phone?.trim() && !ph) return NextResponse.json({ error: BAD_PHONE }, { status: 400 });
       if (!e && !ph && !b.name?.trim() && !b.linkedin_url?.trim()) return NextResponse.json({ error: 'Enter at least a name, an email or a phone number.' }, { status: 400 });
-      await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes,phone,phone_source) VALUES ($1,$2,$3,$4,$5,$6,$7,'added by Warren',$8,$9,$10)`, [b.companyId, b.name || null, b.position || null, e, e ? (ST.includes(b.email_status) ? b.email_status : 'unverified') : 'none', e ? 'entered by Warren' : null, b.linkedin_url || null, b.notes || null, ph?.num ?? null, ph ? 'added by Warren' : null]); return NextResponse.json({ ok: true }); }
+      await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes,phone,phone_source,purpose,region,confirmed,evidence) VALUES ($1,$2,$3,$4,$5,$6,$7,'added by Warren',$8,$9,$10,$11,$12,$13,$14)`, [b.companyId, b.name || null, b.position || null, e, e ? (ST.includes(b.email_status) ? b.email_status : 'unverified') : 'none', e ? 'entered by Warren' : null, b.linkedin_url || null, b.notes || null, ph?.num ?? null, ph ? 'added by Warren' : null, sure ? 'recruitment' : 'unknown', sure ? 'india' : 'unknown', sure, sure ? 'Warren is sure this is for Indian officer recruitment.' : null]); return NextResponse.json({ ok: true }); }
+    // Warren's own word on what a contact is for. It overrides the automatic label, and can be undone.
+    if (b.action === 'confirm') { const st = b.state;
+      if (st === 'india_recruitment') await q(`UPDATE voyage_contacts SET purpose='recruitment', region='india', confirmed=true WHERE id=$1`, [b.id]);
+      else if (st === 'not_useful') await q(`UPDATE voyage_contacts SET purpose='not_recruitment', confirmed=false WHERE id=$1`, [b.id]);
+      else if (st === 'clear') { const [k] = await q<any>(`SELECT * FROM voyage_contacts WHERE id=$1`, [b.id]); if (!k) return NextResponse.json({ error: 'No such contact' }, { status: 404 });
+        const l = classify({ email: k.email, phone: k.phone, context: k.evidence ?? '', url: k.evidence_url ?? undefined, position: k.position }); // back to what the evidence says
+        await q(`UPDATE voyage_contacts SET purpose=$2, region=$3, confirmed=false WHERE id=$1`, [b.id, l.purpose, l.region]); }
+      else return NextResponse.json({ error: 'Unknown choice' }, { status: 400 }); return NextResponse.json({ ok: true }); }
     if (b.action === 'company_phone') { const ph = b.phone?.trim() ? cleanPhone(b.phone) : null; if (b.phone?.trim() && !ph) return NextResponse.json({ error: BAD_PHONE }, { status: 400 });
       await q(`UPDATE voyage_companies SET phone=$2, phone_source=$3 WHERE id=$1`, [b.companyId, ph?.num ?? null, ph ? 'added by Warren' : null]); return NextResponse.json({ ok: true }); }
     if (b.action === 'edit') { const [c] = await q<any>(`SELECT * FROM voyage_contacts WHERE id=$1`, [b.id]); if (!c) return NextResponse.json({ error: 'No such contact' }, { status: 404 });

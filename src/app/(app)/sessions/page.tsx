@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { q } from '@/lib/db';
 import { PageTitle } from '@/components/maritime';
 import { Reveal } from '@/components/bits';
+import { AiUsage } from '@/components/ai-usage';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,7 @@ export default async function Sessions() {
   return (
     <>
       <PageTitle eyebrow="History" title="Sessions" />
+      <AiUsage />
       {!rows.length && <p className="rounded-xl border bg-white p-5 text-muted-foreground">No sessions yet.</p>}
       <div className="space-y-2">
         {rows.map((r: any, i: number) => (

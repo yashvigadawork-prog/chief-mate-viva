@@ -6,10 +6,10 @@ Goal: spend fewer tokens **without** lowering the quality of the exam, the answe
 
 1. **One door.** Every text-model call goes through `generate()` in `src/lib/ai.ts`. `npm test` fails if any other file calls `generateContent`. Live voice connections exist only in `src/lib/live-client.ts` and `src/components/voice-sampler.tsx`.
 2. **One table decides** the model and thinking level per task (`modelFor`, `thinkingFor` in `src/lib/ai.ts`). No small output caps: the limit includes thinking tokens, so a low cap truncates answers and is still billed. Lower the thinking level instead.
-3. **No quality-affecting change without a passing test.** Changing a model, a thinking level or an exam prompt needs `scripts/eval-marking.mjs` to pass first, and the result written down. Exam tasks (marking, exam web facts, reference packs) stay on the strong model until then.
-4. **Cheap first, strong on failure.** Use the cheap model where a mistake is cheap (VOYAGE). Retry at most once, with a reason, except Google's temporary "high demand" (503): then wait and go round the keys again, same model, up to 3 rounds, and only while time is left (`deadline` in `generate()`, default 2 minutes). Never switch to a different model to get past an overload: that changes marking quality (rule 3). Never resend the whole thing for a failure that is in one part.
-5. **Save work as it is done.** Marking saves each question's result the moment it exists; a crash or timeout resumes instead of paying again. A marking request starts no new question after 45 seconds and answers "partial"; the page asks again until all are done.
-6. **Respect the limits.** Parallel marking calls are capped (`SCORING_CONCURRENCY`, default 2 for the 5-per-minute free tier). When Google says "retry in N seconds", that key is skipped for N seconds.
+3. **No quality-affecting change without a passing test.** Changing a model, a thinking level or an exam prompt needs `scripts/eval-marking.mjs` to pass first, and the result written down. All text work uses one model, Gemini 3.8 Flash (the owner's decision). Grouping questions into one marking request (`SCORE_GROUP`) counts as a quality change: it needs `node scripts/eval-marking.mjs --settings=g1,g3` to pass first.
+4. **Never hammer a busy model.** Google counts every request it receives toward the day, even a failed one. When the model says "overloaded" (503/504), `generate()` makes that one attempt, stores a pause in the database (`ai_state`: 2, 4, 8, then 15 minutes, shared by every server instance) and sends nothing until it ends. It throws `AiWait` with the time to try again; marking waits, everything else shows the message. A 429 blocks only that key until Google's retry time. Never switch to a different model to get past an overload: that changes marking quality (rule 3).
+5. **Save work as it is done.** Marking saves each question's result the moment it exists; a crash, a timeout or a wait for Google resumes instead of paying again. A marking request starts no new question after 45 seconds and answers "partial"; when Google is busy it answers "waiting" with the next try time. The open report page keeps asking, shows each finished question, and can wait hours.
+6. **Respect the limits.** Marking sends one request at a time (`SCORING_CONCURRENCY`, default 1). When Google says "retry in N seconds", that key is skipped for N seconds, across all server instances. Keys with the fewest requests today are tried first.
 7. **Live voice.** Keep the examiner's instructions and tool answers short. Never two sessions at once (`ConnGuard`). Resume instead of restarting. A hidden or locked screen closes the connection after 45 s and resumes on return.
 8. **Cache only facts**, in the database, never in memory only. Never cache candidate answers or scores.
 9. **VOYAGE calls run only when a person presses a button.** No background loops.
@@ -25,7 +25,7 @@ Goal: spend fewer tokens **without** lowering the quality of the exam, the answe
 
 ## Measuring
 
-Every call writes a row to `ai_usage` (task, model, key, tokens in / cached / thinking / out, time, errors). The browser reports the live voice's usage when an exam ends.
+Every call writes a row to `ai_usage` (task, model, key, tokens in / cached / thinking / out, time, errors). The **AI usage** section at the top of the Sessions page (closed until clicked) shows it: this Google day's requests by purpose, outcome and key, the current pause and key blocks, and the request log. Every request is exactly one purpose and one outcome (`src/lib/ai-usage.ts`), and the `note` column says in plain words what a pause or block did. Requests made outside the app (scripts, AI Studio) share the allowance but are not logged. The browser reports the live voice's usage when an exam ends.
 
 ```bash
 node scripts/ai-usage.mjs        # last 7 days, by day, task and model
@@ -44,7 +44,8 @@ Test log: _none yet. The first small run (4 answers, 1 run each) cut thinking to
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GEMINI_EXAM_TEXT_MODEL` | `gemini-3.6-flash` | model for marking, exam web facts, reference packs |
-| `GEMINI_TEXT_MODEL` | (set in Vercel) | model for VOYAGE tasks |
-| `AI_THINKING_<TASK>` | model default | `minimal`, `low`, `medium` or `high` for one task, e.g. `AI_THINKING_EXAM_SCORE_QUESTION` |
-| `SCORING_CONCURRENCY` | `2` | marking calls at once |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | the one model for all text work. The old `GEMINI_TEXT_MODEL` and `GEMINI_EXAM_TEXT_MODEL` are ignored on purpose |
+| `AI_THINKING_<TASK>` | model default (medium) | `low`, `medium` or `high` for one task, e.g. `AI_THINKING_EXAM_SCORE_QUESTION` (3.8 Flash rejects `minimal`) |
+| `SCORING_CONCURRENCY` | `1` | marking requests at once |
+| `SCORE_GROUP` | `1` | questions per marking request. Raise only after the group test passes (rule 3) |
+| `WEB_GROUNDING` | unset | set only on paid keys: lets the model search Google itself. Off by default because free keys cannot use it and every try cost an allowance request |

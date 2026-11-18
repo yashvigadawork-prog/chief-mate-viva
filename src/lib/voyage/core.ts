@@ -31,7 +31,7 @@ export const enc = (t: string) => { const iv = randomBytes(12), c = createCipher
 export const dec = (s: string) => { const [iv, tag, b] = s.split('.').map(x => Buffer.from(x, 'base64')); const d = createDecipheriv('aes-256-gcm', key(), iv); d.setAuthTag(tag); return Buffer.concat([d.update(b), d.final()]).toString('utf8'); };
 
 // ---------- shared helpers ----------
-export const companyKey = (n: string) => n.toLowerCase().replace(/&/g, 'and').replace(/\b(ltd|limited|group|pvt|private|llc|gmbh|shipmanagement|ship management|maritime|marine|services|co)\b/g, '').replace(/[^a-z0-9]+/g, '');
+export { companyKey } from './names';
 export const STATUSES = ['New', 'Contacted', 'Follow-up 1', 'Follow-up 2', 'Quarterly re-touch', 'Replied', 'Interview', 'Placed', 'Declined'] as const;
 
 // Captain's Log: only ever written next to a real event.

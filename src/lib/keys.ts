@@ -18,4 +18,5 @@ export async function withKeys<T>(fn: (ai: GoogleGenAI, keyNo: number) => Promis
 }
 
 export const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
-export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash';
+// One model for all text work. GEMINI_MODEL overrides it (older GEMINI_TEXT_MODEL / GEMINI_EXAM_TEXT_MODEL values are ignored on purpose).
+export const TEXT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';

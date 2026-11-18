@@ -1,7 +1,8 @@
 import { q } from '../db';
-import { withKeys, TEXT_MODEL } from '../keys';
 import { host, runQueries } from './research';
-import { cleanPhone, findPhones } from './phone';
+import { cleanPhone } from './phone';
+import { classify, type Label } from './relevance';
+import { findHits, htmlToText, pair } from './pages';
 import { logEvent } from './core';
 
 const month = () => new Date().toISOString().slice(0, 7);
@@ -32,10 +33,15 @@ export async function hunterBalance() {
   await q(`INSERT INTO voyage_usage(provider,period,used,allowance,remaining,source,reset_at) VALUES ('hunter',$1,$2,$3,$4,'provider',$5) ON CONFLICT (provider,period) DO UPDATE SET used=$2, allowance=$3, remaining=$4, source='provider', reset_at=$5, updated_at=now()`, [month(), used, avail, Math.max(0, avail - used), j.data?.reset_date ?? null]);
   return { ok: true as const, used, available: avail, resetDate: j.data?.reset_date ?? null, plan: j.data?.plan_name };
 }
-const addContact = async (companyId: number, c: { name?: string; position?: string; email?: string | null; status: string; source: string; emailSource?: string; linkedin?: string; notes?: string; phone?: string | null; phoneSource?: string }) => {
-  const dup = c.email ? await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(email)=lower($2)`, [companyId, c.email]) : await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(name)=lower($2)`, [companyId, c.name ?? '']);
+type NewContact = { name?: string; position?: string; email?: string | null; status: string; source: string; emailSource?: string; linkedin?: string; notes?: string; phone?: string | null; phoneSource?: string; label?: Label; evidence?: string; evidenceUrl?: string };
+const addContact = async (companyId: number, c: NewContact) => {
+  const ph = cleanPhone(c.phone);
+  const dup = c.email ? await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(email)=lower($2)`, [companyId, c.email])
+    : ph ? await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND phone=$2 UNION SELECT 1 FROM voyage_companies WHERE id=$1 AND phone=$2`, [companyId, ph.num])
+    : await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND lower(name)=lower($2)`, [companyId, c.name ?? '']);
   if (dup.length) return false;
-  const ph = cleanPhone(c.phone); await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes,phone,phone_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [companyId, c.name ?? null, c.position ?? null, c.email ?? null, c.email ? c.status : 'none', c.emailSource ?? null, c.linkedin ?? null, c.source, c.notes ?? null, ph?.num ?? null, ph ? (c.phoneSource ?? c.source) : null]); return true;
+  await q(`INSERT INTO voyage_contacts(company_id,name,position,email,email_status,email_source,linkedin_url,source,notes,phone,phone_source,purpose,region,evidence,evidence_url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+    [companyId, c.name ?? null, c.position ?? null, c.email ?? null, c.email ? c.status : 'none', c.emailSource ?? null, c.linkedin ?? null, c.source, c.notes ?? null, ph?.num ?? null, ph ? (c.phoneSource ?? c.source) : null, c.label?.purpose ?? 'unknown', c.label?.region ?? 'unknown', c.evidence ? c.evidence.slice(0, 400) : null, c.evidenceUrl ?? null]); return true;
 };
 export async function hunterSearch(companyId: number) {
   const k = process.env.HUNTER_API_KEY; if (!k) return { ok: false as const, error: 'No Hunter key is set (HUNTER_API_KEY).' };
@@ -44,7 +50,11 @@ export async function hunterSearch(companyId: number) {
   const r = await fetch(`https://api.hunter.io/v2/domain-search?domain=${d}&limit=10&department=hr&api_key=${k}`, { signal: T() }); const j: any = await r.json().catch(() => ({}));
   if (!r.ok) { await addUsage('hunter', companyId, 'domain-search', 0, false, `HTTP ${r.status}`); return { ok: false as const, error: j?.errors?.[0]?.details ?? `Hunter returned ${r.status}` }; }
   await addUsage('hunter', companyId, 'domain-search', 1); let added = 0;
-  for (const e of j.data?.emails ?? []) if (await addContact(companyId, { name: [e.first_name, e.last_name].filter(Boolean).join(' ') || undefined, position: e.position ?? undefined, email: e.value, status: e.verification?.status === 'valid' ? 'verified' : 'reported', source: 'Hunter', emailSource: `hunter:${e.verification?.status ?? 'unchecked'} (confidence ${e.confidence ?? '?'})`, linkedin: e.linkedin ?? undefined, phone: e.phone_number, phoneSource: 'Hunter' })) added++;
+  for (const e of j.data?.emails ?? []) {
+    const role = [e.position, e.department].filter(Boolean).join(', '); const src = e.sources?.[0]?.uri as string | undefined;
+    const label = classify({ email: e.value, phone: cleanPhone(e.phone_number)?.num, position: role, context: role, url: src });
+    if (await addContact(companyId, { name: [e.first_name, e.last_name].filter(Boolean).join(' ') || undefined, position: e.position ?? undefined, email: e.value, status: e.verification?.status === 'valid' ? 'verified' : 'reported', source: 'Hunter', emailSource: `hunter:${e.verification?.status ?? 'unchecked'} (confidence ${e.confidence ?? '?'})`, linkedin: e.linkedin ?? undefined, phone: e.phone_number, phoneSource: 'Hunter', label, evidence: `Hunter lists this person as: ${role || 'no job title given'}.`, evidenceUrl: src })) added++;
+  }
   await hunterBalance().catch(() => {}); await logEvent('contact', `${added} contact${added === 1 ? '' : 's'} charted at ${c.name} via Hunter.`, companyId); return { ok: true as const, added, found: (j.data?.emails ?? []).length };
 }
 export async function hunterVerify(contactId: number) {
@@ -54,20 +64,33 @@ export async function hunterVerify(contactId: number) {
   await addUsage('hunter', c.company_id, 'email-verifier', 0.5); const st = j.data?.status; await q(`UPDATE voyage_contacts SET email_status=$2, email_source=$3 WHERE id=$1`, [contactId, st === 'valid' ? 'verified' : 'unverified', `hunter verifier: ${st}`]); return { ok: true as const, status: st };
 }
 
-// ---------- official website contacts (via search; only emails literally present in the text are kept) ----------
+// ---------- the company's own pages (read for real: the email or number must be written on the page) ----------
+const PATHS = ['/contact', '/contact-us', '/contacts', '/careers', '/career', '/crewing', '/seafarers', '/seafarer-recruitment', '/join-us', '/recruitment', '/offices', '/about-us/offices', '/locations'];
+const sameSite = (u: string, d: string) => { const h = host(u); return h === d || !!h?.endsWith('.' + d); };
+async function readPage(url: string, d: string): Promise<{ url: string; text: string } | null> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (compatible; VOYAGE personal job-search contact check)', accept: 'text/html' } });
+    if (!r.ok || !sameSite(r.url, d) || !/html|text/i.test(r.headers.get('content-type') ?? '')) return null; // a redirect to another site is ignored
+    return { url: r.url, text: htmlToText((await r.text()).slice(0, 600_000)) };
+  } catch { return null; }
+}
+
 export async function websiteContacts(companyId: number) {
   const [c] = await q<any>(`SELECT name, website FROM voyage_companies WHERE id=$1`, [companyId]); const d = host(c.website);
-  const res = await runQueries({ a: d ? `site:${d} crewing recruitment careers contact email` : `${c.name} crewing recruitment careers contact email official website`, b: `${c.name} second officer recruitment email apply crewing department` });
-  const text = res.map(r => r.text).join('\n'); if (!text.trim()) return { ok: false as const, error: 'No web search service returned results.' };
-  const emails = [...new Set(text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? [])]; const urls = res.flatMap(r => r.sources.map(s => s.uri));
-  let added = 0; const skipped: string[] = [];
-  for (const e of emails.slice(0, 15)) { const official = d && e.toLowerCase().endsWith('@' + d); if (!official && !(d === null)) { skipped.push(e); continue; }
-    if (await addContact(companyId, { email: e, status: 'reported', source: 'company website / web search', emailSource: `appears in search text; ${official ? 'domain matches the company website' : 'company website not recorded, domain unchecked'}`, notes: 'Generic or published address. Confirm it before relying on it.', position: undefined })) added++; }
-  // Phones: only "+country code" numbers seen in text from a page on the company's own site (or any page if no website is recorded). Saved as unconfirmed lines, never as the company's main number.
-  const siteSeen = !d || urls.some(u => { const h = host(u); return h === d || !!h?.endsWith('.' + d); }); let phones = 0;
-  if (siteSeen) for (const n of findPhones(text).slice(0, 3)) {
-    if ((await q(`SELECT 1 FROM voyage_contacts WHERE company_id=$1 AND phone=$2 UNION SELECT 1 FROM voyage_companies WHERE id=$1 AND phone=$2`, [companyId, n])).length) continue;
-    await q(`INSERT INTO voyage_contacts(company_id,name,email_status,source,notes,phone,phone_source) VALUES ($1,'Company line','none','company website / web search','Found in web search text. Confirm it before calling.',$2,'web search: appears in text, not confirmed')`, [companyId, n]); phones++; }
-  const links = urls.filter(u => /career|crew|recruit|contact|about/i.test(u)).slice(0, 5);
-  return { ok: true as const, added: added + phones, phones, skippedOtherDomains: skipped.length, helpfulLinks: links };
+  if (!d) return { ok: false as const, error: 'This company has no website recorded yet. Research it or add the website first, then search again.' };
+  const origin = `https://${d}`; const urls = new Set<string>([origin, ...PATHS.map(p => origin + p), `https://www.${d}/contact`]);
+  // Ask the search services for the right pages (India crewing and recruitment), but only the company's own pages are read.
+  const res = await runQueries({ a: `site:${d} India crewing seafarer officers recruitment contact`, b: `${c.name} India crewing department deck officers recruitment contact Mumbai` }).catch(() => []);
+  for (const u of res.flatMap(r => r.sources.map(s => s.uri))) if (urls.size < 18 && sameSite(u, d)) urls.add(u);
+  const pages = (await Promise.all([...urls].map(u => readPage(u, d)))).filter((p): p is { url: string; text: string } => !!p && p.text.length > 80);
+  if (!pages.length) return { ok: false as const, error: `Could not read any page on ${d} (the site may block automated reading or build its pages with scripts). Look at the page yourself using the links below, and add what you find by hand.` };
+  let added = 0, found = 0; const seen = new Set<string>(); const used: string[] = [];
+  for (const pg of pages) for (const row of pair(findHits(pg.text))) {
+    if (row.email && !(row.email.endsWith('@' + d) || row.email.endsWith('.' + d))) continue; // somebody else's address (a partner, a press contact)
+    const key = row.email ?? row.phone!; if (seen.has(key)) continue; seen.add(key); found++;
+    const label = classify({ email: row.email, phone: row.phone, context: row.window, url: pg.url });
+    let path = pg.url; try { path = new URL(pg.url).pathname || '/'; } catch { /* keep the full address */ }
+    if (await addContact(companyId, { position: `Published on ${path}`, email: row.email ?? null, status: 'reported', source: 'company website (page read)', emailSource: `written on ${pg.url}`, phone: row.phone, phoneSource: `written on ${pg.url}`, label, evidence: row.window, evidenceUrl: pg.url, notes: label.why })) { added++; if (!used.includes(pg.url)) used.push(pg.url); } }
+  await logEvent('contact', `${added} published contact${added === 1 ? '' : 's'} read from ${pages.length} page${pages.length === 1 ? '' : 's'} on ${d} for ${c.name}.`, companyId);
+  return { ok: true as const, added, found, pagesRead: pages.length, helpfulLinks: used.slice(0, 5) };
 }

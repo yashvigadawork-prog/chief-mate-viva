@@ -51,3 +51,10 @@ CREATE TABLE IF NOT EXISTS voyage_tasks (
   id serial PRIMARY KEY, title text NOT NULL, notes text, due date, status text NOT NULL DEFAULT 'todo' CHECK (status IN ('suggested','todo','done','dismissed')),
   kind text NOT NULL DEFAULT 'other', href text, company_id int REFERENCES voyage_companies(id) ON DELETE CASCADE, person_id int REFERENCES voyage_people(id) ON DELETE CASCADE,
   key text UNIQUE, created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz);
+
+-- What each contact is for and which office it belongs to, with the evidence (additive only).
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'unknown' CHECK (purpose IN ('recruitment','not_recruitment','unknown'));
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS region text NOT NULL DEFAULT 'unknown' CHECK (region IN ('india','outside','unknown'));
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS evidence text;
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS evidence_url text;
+ALTER TABLE voyage_contacts ADD COLUMN IF NOT EXISTS confirmed boolean NOT NULL DEFAULT false;

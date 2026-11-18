@@ -53,10 +53,11 @@ export function GuideView() {
       <Sec id="contacts" title="Finding contacts">
         <p>Open a company from <A href="/voyage/companies">Companies</A> and go to step 2, <b>Find a contact</b>.</p>
         <UL>
-          <li><b>Search the company website</b>: looks on the company&apos;s own site for named people and emails they have published.</li>
+          <li><b>Search the company website</b>: reads the company&apos;s own contact, careers and crewing pages and keeps only the emails and phone numbers that are actually written there. Each one gets a label: <b>Seafarer recruitment</b> or <b>Not recruitment</b>, and <b>India</b>, <b>Outside India</b> or <b>Office unknown</b>. Open <b>How do we know?</b> to see the exact words and the page. If nothing says what it is for, it stays &quot;unknown&quot;. The best ones are listed first.</li>
           <li><b>Hunter</b>: asks Hunter for public email addresses at the company&apos;s domain. It needs the Hunter key and uses credits.</li>
           <li><b>LinkedIn</b>: you do this yourself. In step 3, open the LinkedIn tab. VOYAGE writes the message and gives you a search link. You send it on LinkedIn, then press &quot;I sent this on LinkedIn&quot;. VOYAGE never logs in to LinkedIn.</li>
-          <li><b>Add by hand</b>: type a name, position, email, phone and LinkedIn link yourself.</li>
+          <li><b>Add by hand</b>: type a name, position, email, phone and LinkedIn link yourself. If you are sure it is the Indian officer recruitment desk, say so in the last box.</li>
+          <li><b>Your word beats the label.</b> Press &quot;This is the Indian officer recruitment desk&quot; or &quot;Not useful&quot; on any contact. When you log a call and you spoke to someone, you can tick that it was the recruitment desk. &quot;Undo my choice&quot; goes back to the automatic label.</li>
         </UL>
         <H>How much to trust an email address</H>
         <UL><li><b>verified</b>: checked and confirmed.</li><li><b>reported by a source</b>: found somewhere, not checked.</li><li><b>unverified</b>: typed in by you, not checked.</li><li><b>GUESSED</b>: made up from a pattern. The app will <b>not</b> let you send to it until you confirm it.</li></UL>
@@ -66,7 +67,7 @@ export function GuideView() {
 
       <Sec id="contacting" title="Contacting a company">
         <H>1. Pick a company</H>
-        <p>Your list is in <A href="/voyage/companies">Companies</A> as a table, with a Board view if you prefer. &quot;Find more companies&quot; shows suggestions one at a time. Add or dismiss each one.</p>
+        <p>Your list is in <A href="/voyage/companies">Companies</A> as a table, with a Board view if you prefer. &quot;Find more companies&quot; shows everything it found as one list. Tick the ones you want and press Add selected, or Dismiss selected. Dismiss can be undone right away.</p>
         <H>2. Check the fit</H>
         <p>On the company page, step 1 has <b>Research this company</b>. It collects sourced facts about pay, safety, stability and welfare, and compares them with your preferences. Where a fact is missing, it says &quot;unknown&quot; and does not guess.</p>
         <H>3. Email or call</H>

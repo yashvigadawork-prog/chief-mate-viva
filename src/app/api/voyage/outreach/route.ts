@@ -32,6 +32,7 @@ export async function POST(req: Request) {
       await logEvent('outreach', `Recorded by hand: ${b.channel}${phone ? ` (${outcome!.replace('_', ' ')})` : ''}${dir === 'in' ? ' (received)' : ''}.`, b.companyId);
       if (phone) {
         if (outcome === 'wrong_number' && b.contactId) await q(`UPDATE voyage_contacts SET phone_bad=true WHERE id=$1`, [b.contactId]);
+        if (outcome === 'spoke' && b.confirmRecruitment && b.contactId) await q(`UPDATE voyage_contacts SET purpose='recruitment', region='india', confirmed=true WHERE id=$1`, [b.contactId]); // Warren says this was the Indian officer recruitment desk
         await q(`UPDATE voyage_tasks SET status='done', done_at=now() WHERE company_id=$1 AND kind='call' AND status='todo' AND key IS NULL`, [b.companyId]); // this call answers the earlier call-back
         if (outcome !== 'wrong_number' && dir === 'out' && (await q<any>(`SELECT status FROM voyage_companies WHERE id=$1`, [b.companyId]))[0]?.status === 'New') await setStatus(b.companyId, 'Contacted', 'auto', 'First call made');
         if (b.callback) { const [w] = await q<any>(`SELECT COALESCE((SELECT name FROM voyage_contacts WHERE id=$2), (SELECT name FROM voyage_companies WHERE id=$1)) AS who`, [b.companyId, b.contactId ?? null]);
