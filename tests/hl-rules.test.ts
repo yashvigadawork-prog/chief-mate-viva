@@ -1,0 +1,50 @@
+// Pins down how the human-led viva behaves TODAY (REQUIREMENTS.md H-02, H-04, H-06), so a later change to these rules has to be deliberate: the test that guards a rule is edited in the same commit that changes it.
+// These read the source, because the routes need a signed-in browser to call. They are a safety net, not a replacement for trying the flow.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const files = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx)$/.test(p) ? [p] : []; });
+const src = files('src');
+const read = (p: string) => readFileSync(p, 'utf8');
+const PACKS = 'src/app/api/hl/[id]/packs/route.ts', START = 'src/app/api/hl/[id]/start/route.ts', PLAN = 'src/app/api/hl/[id]/plan/route.ts', STATE = 'src/app/api/hl/[id]/state/route.ts';
+const fn = (s: string, name: string) => { const a = s.indexOf(`export async function ${name}`); const rest = s.slice(a + 1); const b = rest.search(/\nexport async function /); return b < 0 ? s.slice(a) : s.slice(a, a + 1 + b); };
+
+// H-04 (today's wording): only the owner approves a pack, never an AI or a guest. Step 5 of the fast-start work changes this on purpose, and edits this test with it.
+test('H-04: the only code that sets a pack to approved is the owner-only PUT in the packs route', () => {
+  const setters = src.filter(f => /SET[^`;]*status ?= ?'approved'/.test(read(f)));
+  assert.deepEqual(setters, [PACKS]);
+  assert.ok(fn(read(PACKS), 'PUT').includes("need(id, 'owner')"), 'approving must require the owner');
+});
+test('only the owner can draft packs or read them for review', () => {
+  const s = read(PACKS);
+  assert.ok(fn(s, 'POST').includes("need(id, 'owner')")); assert.ok(fn(s, 'GET').includes("need(id, 'owner')"));
+});
+test('H-04: a pack with fewer than 2 sourced essential points, or no model answer, cannot be approved', () => {
+  const put = fn(read(PACKS), 'PUT'); assert.match(put, /essential_points\.length < 2 \|\| !pack\.model_answer\.length/); assert.match(put, /status: 400/);
+});
+test('H-04: starting is refused until every question has an approved pack, and only from the prepare phase', () => {
+  const s = read(START);
+  assert.match(s, /phase !== 'prepare'[\s\S]*409/); assert.match(s, /status='approved'/); assert.match(s, /have no approved reference pack/);
+  assert.ok(s.indexOf('have no approved reference pack') < s.indexOf("phase='consent'"), 'the refusal must come before the viva moves on');
+});
+test('H-06: the approved pack and the question wording are copied into the session when it starts', () => {
+  assert.match(read(START), /pack_snapshot=\(SELECT pack FROM reference_packs WHERE id=\$2\)/); assert.match(read(START), /question_version=/);
+});
+test('the plan cannot be changed once the viva has started', () => { const s = read(PLAN); assert.match(fn(s, 'POST'), /phase !== 'prepare'[\s\S]*409/); });
+test('H-02: the candidate view is owner-only and is built before any private material is read', () => {
+  assert.match(read(STATE), /view === 'candidate' \? 'owner' : 'examiner'/);
+  const s = read('src/lib/hl-state.ts');
+  const candidate = s.indexOf("if (view === 'candidate')"), firstPrivate = s.indexOf('pack_snapshot');
+  assert.ok(candidate > 0 && firstPrivate > candidate, 'the candidate branch must return before pack_snapshot is read');
+  assert.match(s.slice(candidate, firstPrivate), /return base/);
+  assert.match(s, /if \(covered\) return \{ \.\.\.base, covered: true \}/);
+});
+// A new place that reads the frozen pack text could leak it to the candidate. Adding one has to be a deliberate edit here.
+test('H-02: the set of files that read the frozen pack text is exactly the reviewed list', () => {
+  const readers = src.filter(f => read(f).includes('pack_snapshot')).sort();
+  assert.deepEqual(readers, [
+    'src/app/api/hl/[id]/ai/route.ts', 'src/app/api/hl/[id]/review/route.ts', 'src/app/api/hl/[id]/start/route.ts', 'src/app/human/[id]/report/page.tsx',
+    'src/components/human-review.tsx', 'src/lib/hl-finalize.ts', 'src/lib/hl-state.ts'].sort());
+});
