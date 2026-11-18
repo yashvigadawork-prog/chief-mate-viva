@@ -64,3 +64,9 @@ test('auto setup is owner-only, regenerate is unchanged, and the packs route let
   assert.match(regen, /planSession\(/); assert.doesNotMatch(regen, /planWithPacks/, 'Regenerate must keep the plain plan');
   assert.match(fn(read(PACKS), 'POST'), /withDraftLock\(/);
 });
+
+test('Make me a viva asks before replacing a list that already has ready packs, and a run never waits for Google more than 30 minutes', () => {
+  const s = read('src/components/human-prepare.tsx');
+  assert.match(s, /slotState\(x, new Set\(\)\) === 'ready'\) && !window\.confirm\(/);
+  assert.match(s, /30 \* 60_000\) return 'Google has been busy/);
+});

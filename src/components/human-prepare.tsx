@@ -52,7 +52,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
   const router = useRouter(); const owner = role === 'owner';
   const [qs, setQs] = useState<Q[]>([]); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
   const [swapMsg, setSwapMsg] = useState('');
-  const [note, setNote] = useState(''); const [prog, setProg] = useState(''); const stop = useRef(false); const sawWait = useRef(false);
+  const [note, setNote] = useState(''); const [prog, setProg] = useState(''); const stop = useRef(false); const sawWait = useRef(false); const waitedMs = useRef(0);
   const [open, setOpen] = useState<number | null>(null); const [picker, setPicker] = useState<{ mode: 'add' | 'replace'; ord?: number } | null>(null);
   const [term, setTerm] = useState(''); const [res, setRes] = useState<any[]>([]);
   const [inv, setInv] = useState<{ path: string; pin: string } | null>(null); const [invSt, setInvSt] = useState<any>(null);
@@ -81,16 +81,18 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
       if (r.j.wait) {
         sawWait.current = true; const wait = r.j.retryAt - Date.now();
         if (wait > 20 * 60_000) return r.j.message;
-        setNote(`${r.j.message} Waiting, then trying again. Keep this page open.`); await nap(Math.min(Math.max(wait, 5000), 10 * 60_000)); continue;
+        const nap1 = Math.min(Math.max(wait, 5000), 10 * 60_000); waitedMs.current += nap1; // a run never waits for Google more than 30 minutes in total
+        if (waitedMs.current > 30 * 60_000) return 'Google has been busy for about 30 minutes. Whatever is already prepared is kept. Try again later.';
+        setNote(`${r.j.message} Waiting, then trying again. Keep this page open.`); await nap(nap1); continue;
       }
       setNote(''); return r.ok ? null : (r.j.error ?? 'Could not draft this pack.');
     }
     return 'Stopped.';
   }
-  async function draft(qid: number) { stop.current = false; setBusy('draft' + qid); setErr(''); const e = await draftOne(qid); if (e && !stop.current) setErr(e); setNote(''); await load(); setBusy(''); }
+  async function draft(qid: number) { stop.current = false; waitedMs.current = 0; setBusy('draft' + qid); setErr(''); const e = await draftOne(qid); if (e && !stop.current) setErr(e); setNote(''); await load(); setBusy(''); }
   // One pack at a time: Google's pause is shared, so several at once would only be refused together.
   async function draftAll() {
-    const todo = qs.filter(x => x.pack_status !== 'approved' && x.pack_status !== 'draft'); stop.current = false; setBusy('draftall'); setErr('');
+    const todo = qs.filter(x => x.pack_status !== 'approved' && x.pack_status !== 'draft'); stop.current = false; waitedMs.current = 0; setBusy('draftall'); setErr('');
     const failed: string[] = [];
     for (const [i, x] of todo.entries()) {
       if (stop.current) break;
@@ -101,7 +103,9 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
   // "Make me a viva": pick the questions, then run rounds until every slot is ready or stuck. Swaps first (instant), then up to 2 drafts at once (1 after Google has said it is busy).
   // Each question is tried a bounded number of times (the planner and the swap caps), so this always ends.
   async function makeViva() {
-    stop.current = false; sawWait.current = false; setBusy('makeviva'); setErr(''); setSwapMsg(''); setProg('Choosing questions…');
+    // It picks a fresh set of questions, so never do that silently over a list that already has ready packs (the packs stay saved either way).
+    if (qs.some(x => slotState(x, new Set()) === 'ready') && !window.confirm('Make me a viva picks a fresh set of questions and replaces your current list. Packs you already have stay saved. Continue?')) return;
+    stop.current = false; sawWait.current = false; waitedMs.current = 0; setBusy('makeviva'); setErr(''); setSwapMsg(''); setProg('Choosing questions…');
     const gaveUp = new Set<number>(), swaps: string[] = []; let width = 2, slots: Q[] = [], last = planRound([], { width, gaveUp });
     try {
       const r = await post(id, 'plan', { action: 'auto_setup' }); if (!r.ok) { setErr(r.j.error); return; }
