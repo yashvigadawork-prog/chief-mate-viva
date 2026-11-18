@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { retrieve } from '@/lib/material';
 import { webSearch } from '@/lib/websearch';
+import { pickStored, MAX_AGE_DAYS } from '@/lib/search-store';
 
 export const maxDuration = 30;
 
@@ -47,6 +48,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (name === 'web_search') {
     const query = String(args.query ?? '').slice(0, 400);
     const [cur] = await q<any>(`SELECT id FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1`, [id]);
+    // An earlier exam may already have researched this: reuse that answer (very similar query, under 90 days old) instead of searching again.
+    const reason = String(args.reason ?? 'Study material did not cover this').slice(0, 250);
+    const stored = pickStored(query, await q<any>(`SELECT query, result, sources, provider, ts FROM search_log WHERE result IS NOT NULL AND affected_assessment AND ts > now() - ($1 || ' days')::interval AND COALESCE(provider,'') NOT LIKE '%(stored%' ORDER BY ts DESC LIMIT 400`, [String(MAX_AGE_DAYS)]).catch(() => []));
+    if (stored) {
+      const when = new Date(stored.ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+      const src: any[] = Array.isArray(stored.sources) ? stored.sources : [];
+      await q(`INSERT INTO search_log(session_id,session_question_id,query,reason,affected_assessment,sources,origin,provider,result) VALUES ($1,$2,$3,$4,true,$5,'live',$6,$7)`,
+        [id, cur?.id ?? null, query, `${reason} [reused the stored answer from the search on ${when}: "${stored.query.slice(0, 120)}"]`, JSON.stringify(src), `${stored.provider ?? 'web'} (stored ${when})`, stored.result]);
+      return NextResponse.json({ available: true, from: `STORED WEB RESULT from an earlier search on ${when} (not the candidate's study material)`, answer: stored.result, sources: src.map((x: any) => x.title || x.uri).slice(0, 4) });
+    }
     const r = await webSearch(query);
     await q(`INSERT INTO search_log(session_id,session_question_id,query,reason,affected_assessment,sources,origin,provider,result) VALUES ($1,$2,$3,$4,$5,$6,'live',$7,$8)`,
       [id, cur?.id ?? null, query, (String(args.reason ?? 'Study material did not cover this').slice(0, 250) + ' [' + (r?.tried ?? ['no service available']).join('; ') + ']'), r ? true : false, JSON.stringify(r?.sources ?? []), r?.provider ?? 'none', r?.text ?? null]);

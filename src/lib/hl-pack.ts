@@ -6,19 +6,29 @@ import { generate } from './ai';
 type Src = { id: string; kind: 'material' | 'web'; label: string; text: string };
 const parse = (t: string) => { const m = t.match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } };
 
+// The sources for one question: study-material excerpts, plus a web result when the material is weak. A retry (Google was busy) reuses them for 30 minutes
+// instead of searching again; they are deleted once the pack is saved, so "Draft a new version" always starts fresh.
+let cacheReady: Promise<unknown> | null = null;
+const ensureCache = () => (cacheReady ??= q(`CREATE TABLE IF NOT EXISTS hl_pack_cache (question_id int PRIMARY KEY, version int NOT NULL, srcs jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`).catch(() => { cacheReady = null; }));
+export async function gatherSources(qu: any): Promise<{ srcs: Src[]; cached: boolean }> {
+  try { await ensureCache(); const [c] = await q<any>(`SELECT srcs FROM hl_pack_cache WHERE question_id=$1 AND version=$2 AND at > now() - interval '30 minutes'`, [qu.id, qu.version]); if (c) return { srcs: c.srcs, cached: true }; } catch { /* no cache: gather again */ }
+  const srcs: Src[] = [];
+  const r = await retrieve(`${qu.text} ${qu.topic_title}`, 6, 20);
+  r.excerpts.forEach((e, i) => srcs.push({ id: `M${i + 1}`, kind: 'material', label: `${e.doc} ${e.pages}`, text: e.text.slice(0, 1600) }));
+  if (r.quality !== 'strong' || srcs.length < 3) {
+    const web = await webSearch(`${qu.text} ${qu.topic_title} Merchant Navy Chief Mate cargo`);
+    if (web) srcs.push({ id: 'W1', kind: 'web', label: `Web (${web.provider}): ${web.sources.slice(0, 2).map(s => s.title || s.uri).join('; ')}`, text: web.text.slice(0, 2400) });
+  }
+  await q(`INSERT INTO hl_pack_cache(question_id, version, srcs, at) VALUES ($1,$2,$3,now()) ON CONFLICT (question_id) DO UPDATE SET version=EXCLUDED.version, srcs=EXCLUDED.srcs, at=now()`, [qu.id, qu.version, JSON.stringify(srcs)]).catch(() => {});
+  return { srcs, cached: false };
+}
+
 // Drafts a private examiner reference pack. Everything must cite a source (study material excerpt or web result).
 // Items without a valid source are removed, so nothing unsupported can reach an examiner.
 export async function draftPack(questionId: number) {
   const [qu] = await q<any>(`SELECT qu.*, t.title AS topic_title, t.items FROM questions qu JOIN topics t ON t.code=qu.topic_code WHERE qu.id=$1`, [questionId]);
   if (!qu) throw new Error('Question not found');
-  const srcs: Src[] = [];
-  const r = await retrieve(`${qu.text} ${qu.topic_title}`, 6, 20);
-  r.excerpts.forEach((e, i) => srcs.push({ id: `M${i + 1}`, kind: 'material', label: `${e.doc} ${e.pages}`, text: e.text.slice(0, 1600) }));
-  let web: Awaited<ReturnType<typeof webSearch>> = null;
-  if (r.quality !== 'strong' || srcs.length < 3) {
-    web = await webSearch(`${qu.text} ${qu.topic_title} Merchant Navy Chief Mate cargo`);
-    if (web) srcs.push({ id: 'W1', kind: 'web', label: `Web (${web.provider}): ${web.sources.slice(0, 2).map(s => s.title || s.uri).join('; ')}`, text: web.text.slice(0, 2400) });
-  }
+  const { srcs } = await gatherSources(qu);
   const notes = (qu.notes as string[]).length ? `\nUNVERIFIED notes written by past candidates (never a source for facts, only hints for follow-ups):\n- ${(qu.notes as string[]).join('\n- ')}` : '';
   const prompt = `You are preparing a PRIVATE reference pack so a non-expert friend can examine a Chief Mate (Function 2, cargo handling and stowage) oral candidate.
 QUESTION (exact wording): ${qu.text}
@@ -48,5 +58,6 @@ Reply with ONLY JSON:
   const [{ n }] = await q<{ n: number }>(`SELECT COALESCE(max(pack_version),0)+1 AS n FROM reference_packs WHERE question_id=$1`, [questionId]);
   const [row] = await q<any>(`INSERT INTO reference_packs(question_id,pack_version,question_version,pack,sources) VALUES ($1,$2,$3,$4,$5) RETURNING id, pack_version`,
     [questionId, n, qu.version, JSON.stringify(pack), JSON.stringify(srcs)]);
+  q(`DELETE FROM hl_pack_cache WHERE question_id=$1`, [questionId]).catch(() => {});
   return { id: row.id as number, version: row.pack_version as number, pack, sources: srcs };
 }
