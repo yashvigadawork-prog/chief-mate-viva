@@ -1,4 +1,5 @@
 import { generate, type Task } from './ai';
+import { q } from './db';
 
 export type WebResult = { provider: string; text: string; sources: { title?: string; uri: string }[]; tried: string[] };
 type Hit = { title?: string; url: string; text: string };
@@ -37,6 +38,13 @@ const PROVIDERS: { name: string; key?: string; run: (q: string, key: string, tas
       return fromHits((j.organic_results ?? []).map((x: any) => ({ title: x.title, url: x.link, text: x.snippet ?? '' })), j.answer_box?.answer ?? j.answer_box?.snippet); } },
 ];
 
+// Every attempt on every service is logged (the AI usage page shows it next to each service's own balance). Logging must never break a search.
+let ready: Promise<unknown> | null = null;
+const ensure = () => (ready ??= q(`CREATE TABLE IF NOT EXISTS search_usage (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), provider text NOT NULL, task text, outcome text NOT NULL, ms int, error text)`).catch(() => { ready = null; }));
+async function logSearch(provider: string, task: string, outcome: 'results' | 'none' | 'failed', t0: number, error?: string) {
+  try { await ensure(); await q(`INSERT INTO search_usage(provider, task, outcome, ms, error) VALUES ($1,$2,$3,$4,$5)`, [provider, task, outcome, Date.now() - t0, error?.slice(0, 160) ?? null]); } catch { /* ignore */ }
+}
+
 // A service that just failed is skipped for 10 minutes (Google grounding is often switched off on free keys).
 const downUntil = new Map<string, number>();
 
@@ -45,11 +53,12 @@ export async function webSearch(query: string, task: Task = 'exam_search'): Prom
   for (const p of PROVIDERS) {
     if (!p.key) continue;
     if ((downUntil.get(p.name) ?? 0) > Date.now()) { tried.push(`${p.name}: skipped (recently failed)`); continue; }
+    const t0 = Date.now();
     try {
       const r = await p.run(query, p.key ?? '', task);
-      if (r) { tried.push(`${p.name}: ok`); return { provider: p.name, ...r, tried }; }
-      tried.push(`${p.name}: no results`);
-    } catch (e: any) { downUntil.set(p.name, Date.now() + 10 * 60 * 1000); tried.push(`${p.name}: failed (${String(e?.message ?? e).slice(0, 60)})`); }
+      if (r) { tried.push(`${p.name}: ok`); await logSearch(p.name, task, 'results', t0); return { provider: p.name, ...r, tried }; }
+      tried.push(`${p.name}: no results`); await logSearch(p.name, task, 'none', t0);
+    } catch (e: any) { downUntil.set(p.name, Date.now() + 10 * 60 * 1000); tried.push(`${p.name}: failed (${String(e?.message ?? e).slice(0, 60)})`); await logSearch(p.name, task, 'failed', t0, String(e?.message ?? e)); }
   }
   return null;
 }

@@ -4,7 +4,9 @@ import { ChevronDown, RefreshCw } from 'lucide-react';
 
 type Purpose = { label: string; worked: number; overloaded: number; refused: number; error: number; total: number; tokensIn: number; tokensOut: number };
 type LogRow = { id: number; at: string; key: number | null; purpose: string; model: string | null; outcome: string; bucket: 'worked' | 'overloaded' | 'refused' | 'error'; counts: boolean; tokensIn: number | null; tokensOut: number | null; ms: number | null; note: string | null; error: string | null };
+type Svc = { id: string; label: string; use: string; unit: string; noApi?: boolean; configured: boolean; account: { plan?: string; used?: number; limit?: number; remaining?: number; resets?: string } | null; accountError: string | null; today: number; month: number; failed: number; flag: { level: 'ok' | 'watch' | 'action'; why: string } };
 type Data = {
+  services: Svc[];
   now: { model: string; pausedUntil: number | null; pauseLevel: number; lastWorkedAt: string | null; limit: number | null; resetAt: number; keys: { key: number; counted: number; blockedUntil: number | null }[] };
   dayStart: number; purposes: Purpose[]; live: { sessions: number; tokensIn: number }; perKey: Record<string, number[]>; log: LogRow[]; shown: number; rows: number;
 };
@@ -31,6 +33,7 @@ export function AiUsage() {
   const n = data?.now, blocked = n?.keys.filter(x => x.blockedUntil) ?? [];
   const status = !n ? 'Loading…' : n.pausedUntil ? `Paused until ${ist(n.pausedUntil)} IST` : n.keys.length && blocked.length === n.keys.length ? `All keys blocked until ${ist(Math.min(...blocked.map(b => b.blockedUntil!)))} IST` : 'Working';
   const tone = !n ? '' : n.pausedUntil || (n.keys.length && blocked.length === n.keys.length) ? PILL.overloaded : PILL.worked;
+  const svc = data?.services ?? [], act = svc.filter(x => x.flag.level === 'action'), watch = svc.filter(x => x.flag.level === 'watch');
   const counted = n?.keys.reduce((t, x) => t + x.counted, 0) ?? 0, keys = n?.keys ?? [];
 
   return (
@@ -39,6 +42,7 @@ export function AiUsage() {
         <span className="font-medium text-navy">AI usage</span>
         <span className="flex items-center gap-2 text-sm">
           {n && <span className="hidden text-muted-foreground sm:inline">{counted} request{counted === 1 ? '' : 's'} counted on this model</span>}
+          {(act.length > 0 || watch.length > 0) && <span className={`rounded-full px-2.5 py-0.5 text-xs ${act.length ? PILL.refused : PILL.overloaded}`}>{act.length ? 'Action: ' : 'Watch: '}{(act.length ? act : watch).map(x => x.label).join(', ')}</span>}
           <span className={`rounded-full px-2.5 py-0.5 text-xs ${tone}`}>{status}</span>
           <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
         </span>
@@ -125,6 +129,25 @@ export function AiUsage() {
                 </table>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">Showing {data!.shown} of {data!.rows} requests. Worked and overloaded requests count toward Google's daily limit; refused ones do not. Requests made outside the app (tests, AI Studio) use the same allowance but are not listed.</p>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">4 · Search and data services</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-xs">
+                  <thead className="text-muted-foreground"><tr><th className="py-1.5 pr-2 font-normal">Service</th><th className="px-2 font-normal">Left</th><th className="px-2 text-right font-normal">App requests today / 30 days</th><th className="pl-2 font-normal">Status</th></tr></thead>
+                  <tbody>
+                    {data!.services.map(x => { const a = x.account, f = (v?: number) => (v == null ? '' : v.toLocaleString('en-IN', { maximumFractionDigits: 1 })); return (
+                      <tr key={x.id} className="border-t align-top">
+                        <td className="py-1.5 pr-2"><p className="font-medium">{x.label}{a?.plan ? <span className="font-normal text-muted-foreground"> · {a.plan}</span> : null}</p><p className="text-muted-foreground">{x.use}</p></td>
+                        <td className="px-2 py-1.5">{!x.configured ? <span className="text-muted-foreground">No key set</span> : a?.remaining != null ? <><p>{f(a.remaining)}{a.limit ? ` of ${f(a.limit)}` : ''} {x.unit}</p>{a.resets && <p className="text-muted-foreground">resets {a.resets}</p>}</> : x.noApi ? <span className="text-muted-foreground">Not shown by the service. Check its dashboard.</span> : <span className="text-muted-foreground">Could not read{x.accountError ? ` (${x.accountError})` : ''}</span>}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{x.today} / {x.month}{x.failed ? <span className="text-destructive"> ({x.failed} failed)</span> : null}</td>
+                        <td className="py-1.5 pl-2"><span className={`rounded-full px-2 py-0.5 ${x.flag.level === 'action' ? PILL.refused : x.flag.level === 'watch' ? PILL.overloaded : PILL.worked}`}>{x.flag.level === 'action' ? 'Action needed' : x.flag.level === 'watch' ? 'Watch' : 'OK'}</span>{x.flag.why && <p className="mt-0.5 text-muted-foreground">{x.flag.why}</p>}</td>
+                      </tr>); })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">Balances come from each service and refresh at most every 10 minutes. Exa and TinyFish do not offer a balance, so only the app's own count and any errors show. The app's counts start from the day this was added. Reading web pages directly (company sites) has no limit.</p>
             </div>
           </>}
         </div>)}
