@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
-import { apiKeys, TEXT_MODEL } from '@/lib/keys';
+import { apiKeys, FALLBACK_MODEL, paidIndex, TEXT_MODEL } from '@/lib/keys';
 import { lastPacificMidnight, nextPacificMidnight } from '@/lib/ai-errors';
 import { SERVICES, parseAccount, flagFor, type Account } from '@/lib/service-usage';
 import { OUTCOME_LABEL, bucketOf, countsTowardLimit, outcomeOf, purposeLabel, summarize, LIVE_TASK, type Row } from '@/lib/ai-usage';
@@ -59,10 +59,10 @@ export async function GET(req: Request) {
     const pause = state.find((s: any) => s.k === `pause:${TEXT_MODEL}` && s.until > now);
     const limit = state.find((s: any) => s.k === `limit:${TEXT_MODEL}`)?.level ?? null;
     const keys = Array.from({ length: nKeys }, (_, i) => ({
-      key: i + 1, counted: used.find((r: any) => r.key_no === i + 1)?.n ?? 0,
+      key: i + 1, paid: i === paidIndex(), counted: used.find((r: any) => r.key_no === i + 1)?.n ?? 0,
       blockedUntil: state.find((s: any) => s.k === `block:${i + 1}:${TEXT_MODEL}` && s.until > now)?.until ?? null,
     }));
-    const nowBox = { model: TEXT_MODEL, pausedUntil: pause?.until ?? null, pauseLevel: pause?.level ?? 0, lastWorkedAt: lastOk[0]?.at ?? null, limit, resetAt: nextPacificMidnight(now), keys };
+    const nowBox = { model: TEXT_MODEL, pausedUntil: pause?.until ?? null, paidPausedUntil: state.find((s: any) => s.k === `pause:${TEXT_MODEL}:paid` && s.until > now)?.until ?? null, fallback: FALLBACK_MODEL || null, pauseLevel: pause?.level ?? 0, lastWorkedAt: lastOk[0]?.at ?? null, limit, resetAt: nextPacificMidnight(now), keys };
 
     // 2. The day, by purpose (all rows of the day) and by key
     const full: (Row & { id: number })[] = rows;

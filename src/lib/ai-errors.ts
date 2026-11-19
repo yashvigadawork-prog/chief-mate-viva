@@ -30,3 +30,12 @@ export function nextPacificMidnight(now = Date.now()) {
 export const lastPacificMidnight = (now = Date.now()) => nextPacificMidnight(now) - 86_400_000;
 // "14:10" in Indian time, for messages.
 export const istTime = (t: number) => new Date(t).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+
+// The order in which generate() tries things: the main model on the free keys, then on the paid key, then the fallback model on the free keys, then on the paid key.
+// Each lane has its own pause, so an overloaded free tier never stops the paid key.
+export type Lane = { model: string; paid: boolean };
+export const lanesFor = (model: string, fallback: string, hasPaid: boolean): Lane[] => {
+  const one = (m: string): Lane[] => [{ model: m, paid: false }, ...(hasPaid ? [{ model: m, paid: true }] : [])];
+  return [...one(model), ...(fallback && fallback !== model ? one(fallback) : [])];
+};
+export const pauseKey = (l: Lane) => `pause:${l.model}${l.paid ? ':paid' : ''}`;

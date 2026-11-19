@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, isBusy, isQuota, retryDelayMs, backoffMs, nextPacificMidnight, lastPacificMidnight } from '../src/lib/ai-errors.ts';
+import { lanesFor, pauseKey, explain, isBusy, isQuota, retryDelayMs, backoffMs, nextPacificMidnight, lastPacificMidnight } from '../src/lib/ai-errors.ts';
 
 const busy = '{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}';
 const quota = '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan","status":"RESOURCE_EXHAUSTED"}}';
@@ -26,4 +26,13 @@ test('the daily limit resets at midnight Pacific (08:00 UTC in November)', () =>
   assert.equal(nextPacificMidnight(at('2026-11-18T07:59:00Z')), at('2026-11-18T08:00:00Z'));
   assert.equal(nextPacificMidnight(at('2026-11-18T08:00:00Z')), at('2026-11-19T08:00:00Z'));
   assert.equal(lastPacificMidnight(at('2026-11-18T20:00:00Z')), at('2026-11-18T08:00:00Z'));
+});
+
+test('lanes: main model on free keys, then paid key, then the fallback model the same way', () => {
+  assert.deepEqual(lanesFor('m', 'f', true).map(pauseKey), ['pause:m', 'pause:m:paid', 'pause:f', 'pause:f:paid']);
+  assert.deepEqual(lanesFor('m', 'f', false).map(pauseKey), ['pause:m', 'pause:f']);
+});
+test('lanes: no fallback when it is switched off or the same as the main model', () => {
+  assert.deepEqual(lanesFor('m', '', true).map(pauseKey), ['pause:m', 'pause:m:paid']);
+  assert.deepEqual(lanesFor('m', 'm', false).map(pauseKey), ['pause:m']);
 });

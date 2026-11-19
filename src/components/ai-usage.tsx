@@ -7,7 +7,7 @@ type LogRow = { id: number; at: string; key: number | null; purpose: string; mod
 type Svc = { id: string; label: string; use: string; unit: string; noApi?: boolean; configured: boolean; account: { plan?: string; used?: number; limit?: number; remaining?: number; resets?: string } | null; accountError: string | null; today: number; month: number; failed: number; flag: { level: 'ok' | 'watch' | 'action'; why: string } };
 type Data = {
   services: Svc[];
-  now: { model: string; pausedUntil: number | null; pauseLevel: number; lastWorkedAt: string | null; limit: number | null; resetAt: number; keys: { key: number; counted: number; blockedUntil: number | null }[] };
+  now: { model: string; pausedUntil: number | null; paidPausedUntil: number | null; fallback: string | null; pauseLevel: number; lastWorkedAt: string | null; limit: number | null; resetAt: number; keys: { key: number; paid: boolean; counted: number; blockedUntil: number | null }[] };
   dayStart: number; purposes: Purpose[]; live: { sessions: number; tokensIn: number }; perKey: Record<string, number[]>; log: LogRow[]; shown: number; rows: number;
 };
 
@@ -58,15 +58,15 @@ export function AiUsage() {
                 <button onClick={load} className="flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-muted-foreground hover:bg-muted" aria-label="Refresh"><RefreshCw className="size-3.5" />Refresh</button>
               </div>
               <p className="text-muted-foreground">
-                {n.pausedUntil ? `Google said the model is overloaded. Nothing is sent until ${ist(n.pausedUntil)} IST (wait step ${n.pauseLevel + 1}). ` : 'No pause in place. '}
+                {n.pausedUntil ? `Google said the model is overloaded. Nothing is sent until ${ist(n.pausedUntil)} IST (wait step ${n.pauseLevel + 1}). ` : 'No pause in place. '}{n.paidPausedUntil ? `The paid key is paused until ${ist(n.paidPausedUntil)} IST. ` : ''}{n.fallback ? `If ${n.model} is overloaded everywhere, ${n.fallback} answers instead. ` : ''}
                 {n.lastWorkedAt ? `Last answer at ${ist(n.lastWorkedAt)} IST. ` : 'No answer yet from this model. '}
                 Google's day resets at about {ist(n.resetAt)} IST, in {inFuture(n.resetAt)}.
               </p>
               <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {keys.map(x => (
                   <div key={x.key} className="rounded-lg bg-muted/60 p-2.5">
-                    <p className="text-xs font-medium">Key {x.key}</p>
-                    <p className="font-serif text-xl text-navy">{x.counted}{n.limit ? <span className="text-xs text-muted-foreground"> of {n.limit}</span> : null}</p>
+                    <p className="text-xs font-medium">{x.paid ? `Key ${x.key} (paid)` : `Key ${x.key}`}</p>
+                    <p className="font-serif text-xl text-navy">{x.counted}{n.limit && !x.paid ? <span className="text-xs text-muted-foreground"> of {n.limit}</span> : null}</p>
                     <p className="text-[11px] leading-tight text-muted-foreground">counted this Google day<br />{x.blockedUntil ? `blocked until ${ist(x.blockedUntil)} IST` : 'available'}</p>
                   </div>))}
               </div>
