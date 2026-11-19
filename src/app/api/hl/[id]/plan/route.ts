@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { q } from '@/lib/db';
 import { need } from '@/lib/hl';
 import { planSession } from '@/lib/select';
+import { ensureApprovalColumn } from '@/lib/hl-pack';
 import { swapSlot, planWithPacks, ensureSwapColumns, type SwapResult } from '@/lib/hl-plan';
 
 export const maxDuration = 60;
@@ -11,6 +12,7 @@ const LIST = `SELECT sq.ord, sq.question_id, sq.question_text AS text, sq.topic_
   (SELECT id FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_id,
   (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
   sq.swap_count,
+  (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by,
   COALESCE(tm.status,'Not yet tested') AS mastery
   FROM session_questions sq JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code LEFT JOIN topic_mastery tm ON tm.topic_code=sq.topic_code
   WHERE sq.session_id=$1 ORDER BY sq.ord`;
@@ -26,7 +28,7 @@ async function setQ(id: string, ord: number, qid: number) {
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny; await ensureSwapColumns();
+  const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny; await ensureSwapColumns(); await ensureApprovalColumn();
   const sq = new URL(req.url).searchParams.get('search');
   if (sq != null) {
     const rows = await q(`SELECT qu.id, qu.text, qu.topic_code, qu.kind, (SELECT status FROM reference_packs rp WHERE rp.question_id=qu.id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status
@@ -37,7 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny; await ensureSwapColumns();
+  const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny; await ensureSwapColumns(); await ensureApprovalColumn();
   const [h] = await q<any>(`SELECT phase FROM hl_sessions WHERE session_id=$1`, [id]);
   if (h.phase !== 'prepare') return NextResponse.json({ error: 'The viva has already started' }, { status: 409 });
   const b = await req.json(); let swapped: SwapResult | null = null;

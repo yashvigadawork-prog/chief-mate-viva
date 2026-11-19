@@ -11,12 +11,28 @@ const read = (p: string) => readFileSync(p, 'utf8');
 const PACKS = 'src/app/api/hl/[id]/packs/route.ts', START = 'src/app/api/hl/[id]/start/route.ts', PLAN = 'src/app/api/hl/[id]/plan/route.ts', STATE = 'src/app/api/hl/[id]/state/route.ts';
 const fn = (s: string, name: string) => { const a = s.indexOf(`export async function ${name}`); const rest = s.slice(a + 1); const b = rest.search(/\nexport async function /); return b < 0 ? s.slice(a) : s.slice(a, a + 1 + b); };
 
-// H-04 (today's wording): only the owner approves a pack, never an AI or a guest. Step 5 of the fast-start work changes this on purpose, and edits this test with it.
-test('H-04: the only code that sets a pack to approved is the owner-only PUT in the packs route', () => {
+// H-04 (changed in Step 5, on the owner's decision): only two places may set a pack to approved: the owner-only PUT in the packs route, and maybeAutoApprove in hl-pack.ts,
+// which runs only when AUTO_APPROVE_PACKS=1 and PACK_QUOTES=1, only for a pack that passed every automatic check, never for a guest. The owner can reject (un-approve) any pack.
+const HLPACK = 'src/lib/hl-pack.ts';
+test('H-04: only the owner-only PUT and the guarded automatic approval set a pack to approved', () => {
   const setters = src.filter(f => /SET[^`;]*status ?= ?'approved'/.test(read(f)));
-  assert.deepEqual(setters, [PACKS]);
-  assert.ok(fn(read(PACKS), 'PUT').includes("need(id, 'owner')"), 'approving must require the owner');
+  assert.deepEqual(setters.sort(), [HLPACK, PACKS].sort());
+  assert.ok(fn(read(PACKS), 'PUT').includes("need(id, 'owner')"), 'approving by hand must require the owner');
+  assert.match(read(PACKS), /approved_by='owner'/);
 });
+test('H-04: automatic approval is off unless both switches are set, needs the pure decision to pass, and is marked approved_by auto', () => {
+  const s = read(HLPACK);
+  assert.match(s, /process\.env\.AUTO_APPROVE_PACKS === '1' && packQuotesOn\(\)/);
+  const auto = s.slice(s.indexOf('export async function maybeAutoApprove'), s.indexOf('// Drafts a private examiner'));
+  assert.match(auto, /if \(!on\) return false/); assert.match(auto, /autoApproveDecision\(/); assert.match(auto, /if \(!d\.ok\) return false/);
+  assert.ok(auto.indexOf('if (!d.ok) return false') < auto.indexOf("SET status='approved'"), 'the decision must come before the update');
+  assert.match(auto, /approved_by='auto'/); assert.match(auto, /status='draft'/); // only a draft can be auto-approved, never a rejected pack
+});
+test('H-04: automatic approval is applied once, right after a pack is saved, and nowhere else', () => {
+  const callers = src.filter(f => f !== HLPACK && /maybeAutoApprove\(/.test(read(f))); assert.deepEqual(callers, []);
+  assert.equal((read(HLPACK).match(/maybeAutoApprove\(/g) ?? []).length, 2); // the definition and the one call in draftPack
+});
+test('H-04: the owner can reject an approved pack (un-approve)', () => assert.match(fn(read(PACKS), 'PUT'), /decision === 'reject'[^\n]*status='rejected'/));
 test('only the owner can draft packs or read them for review', () => {
   const s = read(PACKS);
   assert.ok(fn(s, 'POST').includes("need(id, 'owner')")); assert.ok(fn(s, 'GET').includes("need(id, 'owner')"));

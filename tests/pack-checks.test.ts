@@ -38,12 +38,12 @@ test('the model is never trusted about its own quote: a quote that exists but on
 });
 test('a number that is not in the cited source is caught, a number that is there is fine', () => {
   const { c } = make(r => { r.essential_points[2].text = 'A heel angle over 15 degrees means the ship must not go to sea.'; });
-  assert.match(c.reasons.join(' '), /1 item contain a number that is not in the source/);
+  assert.match(c.reasons.join(' '), /1 item contains a number that is not in the source/);
   assert.equal(make().c.reasons.some(x => /number/.test(x)), false);
 });
 test('an item that relies only on a web result is flagged, but a web source next to a study-material source is allowed', () => {
   const only = make(r => { r.essential_points[1] = it('Stability criteria were revised in 2008.', ['W1'], 'the stability criteria were revised in 2008'); });
-  assert.match(only.c.reasons.join(' '), /1 item rely only on a web result/);
+  assert.match(only.c.reasons.join(' '), /1 item relies only on a web result/);
   const both = make(r => { r.essential_points[1].src = ['M1', 'W1']; });
   assert.equal(both.c.reasons.some(x => /web result/.test(x)), false);
 });
@@ -51,7 +51,7 @@ const M3: Src = { id: 'M3', kind: 'material', label: 'Containers p2', text: 'Con
 test('a point whose cited source never mentions any key word of the question is flagged; a tangential point that shares one word is not', () => {
   const s3 = [...srcs, M3], mk = (mut: (r: any) => void) => { const r = goodReply(); mut(r); const p = assemblePack(r, s3, qu, true); return checkPack(p, s3); };
   const off = mk(r => { r.essential_points[2] = it('Containers are lashed with twist locks.', ['M3'], 'Container lashing uses twist locks and lashing bars'); });
-  assert.match(off.reasons.join(' '), /1 essential point cite sources that do not mention the question's key words/);
+  assert.match(off.reasons.join(' '), /1 essential point cites a source that does not mention the question's key words/);
   assert.equal(make().c.reasons.some(x => /key words/.test(x)), false, 'the heel-angle point shares "heel" with its source, so it passes');
 });
 test('if no cited source covers at least two key words, the whole pack is flagged as being about something else', () => {

@@ -3,6 +3,7 @@ import { retrievePack } from './pack-search';
 import { expandAcronyms } from './glossary';
 import { assemblePack, checkPack, shouldRetryWithWeb } from './pack-rules';
 import { packPrompt } from './pack-prompt';
+import { autoApproveDecision } from './pack-approval';
 import { webSearch } from './websearch';
 import { generate } from './ai';
 
@@ -55,6 +56,21 @@ export async function writePack(qu: any, srcs: Src[], quotes = packQuotesOn()) {
   return quotes ? { ...pack, checks: checkPack(pack, srcs) } : pack; // checks = what an automatic reviewer found wrong (empty list = nothing); stored with the pack
 }
 
+// AUTO_APPROVE_PACKS=1 (together with PACK_QUOTES=1) lets a pack that passed EVERY automatic check be approved at once, marked approved_by='auto'. Off by default. Flagged packs stay drafts.
+// The owner can reject (un-approve) any pack at any time before the viva starts; after start the pack is frozen in the session (H-06).
+export const autoApproveOn = () => process.env.AUTO_APPROVE_PACKS === '1' && packQuotesOn();
+let approvalReady: Promise<unknown> | null = null;
+export const ensureApprovalColumn = () => (approvalReady ??= q(`ALTER TABLE reference_packs ADD COLUMN IF NOT EXISTS approved_by text`).catch(() => { approvalReady = null; }));
+export async function maybeAutoApprove(packId: number, questionId: number, pack: any, on = autoApproveOn()): Promise<boolean> {
+  if (!on) return false;
+  await ensureApprovalColumn();
+  const [o] = await q<any>(`SELECT 1 AS x FROM reference_packs WHERE question_id=$1 AND status='approved' AND id<>$2 AND COALESCE(approved_by,'owner')='owner' LIMIT 1`, [questionId, packId]);
+  const d = autoApproveDecision({ checks: pack.checks, insufficient: !!pack.insufficient, essentialCount: pack.essential_points?.length ?? 0, modelAnswerCount: pack.model_answer?.length ?? 0, ownerApprovedExists: !!o });
+  if (!d.ok) return false;
+  const done = await q(`UPDATE reference_packs SET status='approved', approved_at=now(), approved_by='auto' WHERE id=$1 AND status='draft' RETURNING id`, [packId]);
+  return done.length > 0; // false if the owner rejected it in the meantime
+}
+
 // Drafts a private examiner reference pack. Everything must cite a source (study material excerpt or web result).
 // Items without a valid source are removed, so nothing unsupported can reach an examiner.
 export async function draftPack(questionId: number) {
@@ -68,5 +84,6 @@ export async function draftPack(questionId: number) {
   const [row] = await q<any>(`INSERT INTO reference_packs(question_id,pack_version,question_version,pack,sources) VALUES ($1,$2,$3,$4,$5) RETURNING id, pack_version`,
     [questionId, n, qu.version, JSON.stringify(pack), JSON.stringify(srcs)]);
   q(`DELETE FROM hl_pack_cache WHERE question_id=$1`, [questionId]).catch(() => {});
-  return { id: row.id as number, version: row.pack_version as number, pack, sources: srcs };
+  const autoApproved = await maybeAutoApprove(row.id, questionId, pack).catch(() => false); // a failure here just leaves the pack as a draft for the owner
+  return { id: row.id as number, version: row.pack_version as number, pack, sources: srcs, autoApproved };
 }

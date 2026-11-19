@@ -8,12 +8,12 @@ import { Wave } from '@/components/maritime';
 import { cn } from '@/lib/utils';
 import { planRound, progressText, slotState } from '@/lib/setup-plan';
 
-type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; swap_count: number; mastery: string };
+type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; approved_by?: string | null; swap_count: number; mastery: string };
 const api = (id: string, p: string, init?: RequestInit) => fetch(`/api/hl/${id}/${p}`, init).then(async r => ({ ok: r.ok, j: await r.json() }));
 const post = (id: string, p: string, body: unknown, method = 'POST') => api(id, p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-function PackBadge({ s }: { s: string | null }) {
-  const m: Record<string, [string, string]> = { approved: ['Pack approved', 'bg-[#dcefe5] text-st-strong border-[#a9d3bd]'], draft: ['Draft: needs your review', 'bg-[#f6ecd6] text-st-improving border-[#e4d09b]'], rejected: ['Rejected: draft again', 'bg-[#f6e3e3] text-st-weak border-[#e3b9b9]'] };
+function PackBadge({ s, by }: { s: string | null; by?: string | null }) {
+  const m: Record<string, [string, string]> = { approved: [by === 'auto' ? 'Auto-approved: all checks passed' : 'Pack approved', 'bg-[#dcefe5] text-st-strong border-[#a9d3bd]'], draft: ['Draft: needs your review', 'bg-[#f6ecd6] text-st-improving border-[#e4d09b]'], rejected: ['Rejected: draft again', 'bg-[#f6e3e3] text-st-weak border-[#e3b9b9]'] };
   const [t, c] = m[s ?? ''] ?? ['No pack yet', 'bg-[#e7edf4] text-st-none border-[#c9d5e2]'];
   return <span className={cn('inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium', c)}>{t}</span>;
 }
@@ -45,8 +45,10 @@ function PackReview({ id, qid, onDone }: { id: string; qid: number; onDone: () =
       <List k="model_answer" title="Model answer" /><List k="essential_points" title="Essential points" /><List k="regulations" title="Regulations and codes" /><List k="technical_details" title="Technical details" /><List k="common_mistakes" title="Common mistakes" /><List k="follow_ups" title="Prepared follow-ups" />
       {P.marking_guidance && <div className="mt-3 text-sm"><h4 className="text-xs font-semibold uppercase tracking-wider text-brass">Marking guidance</h4>{Object.entries(P.marking_guidance).map(([k, v]) => <p key={k}><b className="capitalize">{k}:</b> {String(v)}</p>)}</div>}
       {err && <p role="alert" className="mt-2 text-sm text-destructive">{err}</p>}
-      <div className="mt-4 flex gap-2"><Button size="sm" className="bg-st-strong" disabled={busy || P.insufficient} onClick={() => decide('approve')}><Check className="mr-1 size-4" />Approve this pack</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => decide('reject')}><X className="mr-1 size-4" />Reject</Button></div>
+      <div className="mt-4 flex gap-2">{d.status === 'approved'
+        ? <><span className="self-center text-sm text-st-strong">{d.approved_by === 'auto' ? 'Approved automatically because every check passed.' : 'You approved this pack.'}</span><Button size="sm" variant="outline" disabled={busy} onClick={() => decide('reject')}><X className="mr-1 size-4" />Un-approve (reject)</Button></>
+        : <><Button size="sm" className="bg-st-strong" disabled={busy || P.insufficient} onClick={() => decide('approve')}><Check className="mr-1 size-4" />Approve this pack</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => decide('reject')}><X className="mr-1 size-4" />Reject</Button></>}</div>
     </div>
   );
 }
@@ -166,7 +168,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1"><p className="text-xs font-medium uppercase tracking-wider text-brass">Question {x.ord} · {x.topic_code} {x.topic_title.slice(0, 60)}</p>
                 <p className="mt-1 text-base font-medium text-navy">{x.text}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><StatusBadge status={x.mastery} /><span>{x.kind === 'supplied' ? 'Real surveyor/captain question' : 'Built from syllabus'}</span>{x.is_repeat && <span>· repeat</span>}<PackBadge s={x.pack_status} /></div></div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><StatusBadge status={x.mastery} /><span>{x.kind === 'supplied' ? 'Real surveyor/captain question' : 'Built from syllabus'}</span>{x.is_repeat && <span>· repeat</span>}<PackBadge s={x.pack_status} by={x.approved_by} /></div></div>
               <div className="flex flex-wrap gap-1">
                 <Button size="icon" variant="ghost" aria-label="Move up" disabled={x.ord === 1 || !!busy} onClick={() => act({ action: 'move', ord: x.ord, dir: 'up' })}><ArrowUp className="size-4" /></Button>
                 <Button size="icon" variant="ghost" aria-label="Move down" disabled={x.ord === qs.length || !!busy} onClick={() => act({ action: 'move', ord: x.ord, dir: 'down' })}><ArrowDown className="size-4" /></Button>
@@ -175,10 +177,10 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
                 {owner && ((x.pack_status === 'draft' && x.pack_insufficient) || x.pack_status === 'rejected') && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act({ action: 'swap', ord: x.ord })}>{busy === 'swap' ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}Swap for another</Button>}
                 {owner && (x.pack_status === 'draft'
                   ? <Button size="sm" className="bg-navy" onClick={() => setOpen(open === x.ord ? null : x.ord)}>{open === x.ord ? 'Hide pack' : 'Review pack'}</Button>
-                  : x.pack_status === 'approved' ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => draft(x.question_id)}>Draft a new version</Button>
+                  : x.pack_status === 'approved' ? <><Button size="sm" variant="outline" onClick={() => setOpen(open === x.ord ? null : x.ord)}>{open === x.ord ? 'Hide pack' : x.approved_by === 'auto' ? 'Check pack' : 'View pack'}</Button><Button size="sm" variant="outline" disabled={!!busy} onClick={() => draft(x.question_id)}>Draft a new version</Button></>
                   : <Button size="sm" className="bg-navy" disabled={!!busy} onClick={() => draft(x.question_id)}>{busy === 'draft' + x.question_id ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}Draft pack</Button>)}
               </div></div>
-            {open === x.ord && owner && x.pack_status === 'draft' && <PackReview id={id} qid={x.question_id} onDone={() => { setOpen(null); load(); }} />}
+            {open === x.ord && owner && (x.pack_status === 'draft' || x.pack_status === 'approved') && <PackReview id={id} qid={x.question_id} onDone={() => { setOpen(null); load(); }} />}
           </li>))}
       </ol>
 
@@ -191,7 +193,7 @@ export function HumanPrepare({ id, role, arrangement }: { id: string; role: 'own
         {invSt && !inv && <p className="mt-2 text-sm text-muted-foreground">Latest invitation: {invSt.status}{invSt.failed_attempts ? `, ${invSt.failed_attempts} wrong PIN attempt(s)` : ''}.</p>}</section>}
 
       <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-md">
-        <p className="text-sm text-muted-foreground">{ready ? `All ${qs.length} questions have approved packs.` : 'Every question needs an approved pack before you can start.'} Arrangement: {arrangement === 'one' ? 'one device' : arrangement === 'two' ? 'two devices, same room' : 'remote'}.</p>
+        <p className="text-sm text-muted-foreground">{ready ? `All ${qs.length} questions have approved packs${qs.some(x => x.approved_by === 'auto') ? ` (${qs.filter(x => x.approved_by === 'auto').length} approved automatically, you can check or un-approve any)` : ''}.` : `Every question needs an approved pack before you can start.${qs.some(x => x.pack_status === 'draft' && !x.pack_insufficient) ? ` ${qs.filter(x => x.pack_status === 'draft' && !x.pack_insufficient).length} need your review.` : ''}`} Arrangement: {arrangement === 'one' ? 'one device' : arrangement === 'two' ? 'two devices, same room' : 'remote'}.</p>
         <Button size="lg" className="bg-navy hover:bg-deep" disabled={!ready || !!busy} onClick={start}>{busy === 'start' ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}Lock questions and continue</Button></div>
     </div>
   );

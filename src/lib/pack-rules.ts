@@ -65,9 +65,9 @@ export function checkPack(pack: AssembledPack, srcs: Src[]): Check {
   const noQuote = all.filter(it => !it.quote_ok).length;
   if (noQuote) reasons.push(`${noQuote} of ${all.length} items have no quote that appears word for word in the source they cite.`);
   const webOnly = all.filter(it => it.src.every(id => byId.get(id)?.kind === 'web')).length;
-  if (webOnly) reasons.push(`${webOnly} item${webOnly === 1 ? '' : 's'} rely only on a web result, not your study material.`);
+  if (webOnly) reasons.push(`${webOnly} item${webOnly === 1 ? ' relies' : 's rely'} only on a web result, not your study material.`);
   const badNum = all.filter(it => { const have = numbersIn(textOf(it)); return [...numbersIn(it.text)].some(n => !have.has(n)); }).length;
-  if (badNum) reasons.push(`${badNum} item${badNum === 1 ? '' : 's'} contain a number that is not in the source they cite.`);
+  if (badNum) reasons.push(`${badNum} item${badNum === 1 ? ' contains' : 's contain'} a number that is not in the source ${badNum === 1 ? 'it cites' : 'they cite'}.`);
   // Relevance, in two levels so a tangential-but-sourced point is not flagged: every essential point must share at least one key word with a source it cites,
   // and somewhere in the pack a cited source must cover at least two of the question's key words (otherwise the whole pack is about something else).
   const terms = keyTerms(pack.question), need = Math.min(2, terms.length);
@@ -75,7 +75,7 @@ export function checkPack(pack: AssembledPack, srcs: Src[]): Check {
     const hits = (it: Item) => Math.max(0, ...it.src.map(id => termHits(terms, byId.get(id)?.text ?? '')));
     const best = Math.max(0, ...pack.essential_points.map(hits));
     const unrelated = best < need ? pack.essential_points.length : pack.essential_points.filter(it => hits(it) < 1).length;
-    if (unrelated) reasons.push(`${unrelated} essential point${unrelated === 1 ? '' : 's'} cite sources that do not mention the question's key words.`);
+    if (unrelated) reasons.push(`${unrelated} essential point${unrelated === 1 ? ' cites a source that does' : 's cite sources that do'} not mention the question's key words.`);
   }
   return { ok: reasons.length === 0, reasons, items: all.length, verified: all.length - noQuote };
 }
