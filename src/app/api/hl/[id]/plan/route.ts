@@ -7,11 +7,18 @@ import { swapSlot, planWithPacks, ensureSwapColumns, type SwapResult } from '@/l
 
 export const maxDuration = 60;
 
+// How often a question was asked in a finished viva, and when last (drives the "New" / "Used before" tags). Same meaning as "asked before" in swap.ts.
+const USED = (qid: string) => `(SELECT count(*)::int FROM session_questions u JOIN sessions us ON us.id=u.session_id WHERE u.question_id=${qid} AND u.status='asked' AND us.status='completed') AS used_count,
+  (SELECT max(COALESCE(us.ended_at, us.started_at)) FROM session_questions u JOIN sessions us ON us.id=u.session_id WHERE u.question_id=${qid} AND u.status='asked' AND us.status='completed') AS last_used`;
+const PACKF = (qid: string) => `(SELECT status FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status,
+  (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
+  (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by`;
+
 const LIST = `SELECT sq.ord, sq.question_id, sq.question_text AS text, sq.topic_code, t.title AS topic_title, sq.is_repeat, sq.times_asked_before, qu.kind, qu.source_ref,
   (SELECT status FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status,
   (SELECT id FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_id,
   (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
-  sq.swap_count,
+  sq.swap_count, ${USED('sq.question_id')},
   (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by,
   COALESCE(tm.status,'Not yet tested') AS mastery
   FROM session_questions sq JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code LEFT JOIN topic_mastery tm ON tm.topic_code=sq.topic_code
@@ -30,9 +37,19 @@ async function setQ(id: string, ord: number, qid: number) {
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params; const a = await need(id, 'examiner'); if ('deny' in a) return a.deny; await ensureSwapColumns(); await ensureApprovalColumn();
   const sq = new URL(req.url).searchParams.get('search');
+  const term = `%${new URL(req.url).searchParams.get('term') ?? ''}%`;
+  if (new URL(req.url).searchParams.get('ready') === '1') { // "Ready to use": questions whose answer guide is approved or waiting for a check, not-yet-used ones first
+    const rows = await q(`SELECT * FROM (SELECT qu.id, qu.text, qu.topic_code, qu.kind, ${PACKF('qu.id')}, ${USED('qu.id')},
+        EXISTS (SELECT 1 FROM session_questions sq WHERE sq.session_id=$1 AND sq.question_id=qu.id) AS in_viva
+      FROM questions qu WHERE qu.active AND qu.topic_code IS NOT NULL AND (qu.text ILIKE $2 OR qu.topic_code ILIKE $2)) g
+      WHERE pack_status='approved' OR (pack_status='draft' AND pack_insufficient=false)
+      ORDER BY (used_count>0), (pack_status<>'approved'), (kind<>'supplied'), length(text) LIMIT 80`, [id, term]);
+    return NextResponse.json({ results: rows });
+  }
   if (sq != null) {
-    const rows = await q(`SELECT qu.id, qu.text, qu.topic_code, qu.kind, (SELECT status FROM reference_packs rp WHERE rp.question_id=qu.id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status
-      FROM questions qu WHERE qu.active AND qu.topic_code IS NOT NULL AND (qu.text ILIKE $1 OR qu.topic_code ILIKE $1) ORDER BY (qu.kind='supplied') DESC, length(qu.text) LIMIT 25`, [`%${sq}%`]);
+    const rows = await q(`SELECT qu.id, qu.text, qu.topic_code, qu.kind, ${PACKF('qu.id')}, ${USED('qu.id')},
+      EXISTS (SELECT 1 FROM session_questions sq WHERE sq.session_id=$2 AND sq.question_id=qu.id) AS in_viva
+      FROM questions qu WHERE qu.active AND qu.topic_code IS NOT NULL AND (qu.text ILIKE $1 OR qu.topic_code ILIKE $1) ORDER BY (qu.kind='supplied') DESC, length(qu.text) LIMIT 25`, [`%${sq}%`, id]);
     return NextResponse.json({ results: rows });
   }
   return NextResponse.json({ questions: await q(LIST, [id]) });
