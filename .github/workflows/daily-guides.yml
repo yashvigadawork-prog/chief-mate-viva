@@ -11,4 +11,5 @@ jobs:
   call:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsS --max-time 320 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" https://chief-mate-viva.vercel.app/api/cron/daily-guides
+      - run: |
+          curl -fsS --max-time 320 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" https://chief-mate-viva.vercel.app/api/cron/daily-guides
