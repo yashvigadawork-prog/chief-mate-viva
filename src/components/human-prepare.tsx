@@ -10,7 +10,7 @@ import { planRound, progressText, slotState } from '@/lib/setup-plan';
 import { barText, cardInfo, splitByUse, tally, usedText } from '@/lib/guide-ui';
 
 // Screen 3 of the set-up: getting the questions and their answer guides ready. ("Answer guide" is what the database and the API call a reference pack.)
-type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; approved_by?: string | null; swap_count: number; mastery: string; used_count: number; last_used: string | null };
+type Q = { ord: number; question_id: number; text: string; topic_code: string; topic_title: string; is_repeat: boolean; kind: string; source_ref: string; pack_status: string | null; pack_insufficient: boolean | null; pack_id: number | null; approved_by?: string | null; pack_serious?: boolean | null; swap_count: number; mastery: string; used_count: number; last_used: string | null };
 const api = (id: string, p: string, init?: RequestInit) => fetch(`/api/hl/${id}/${p}`, init).then(async r => ({ ok: r.ok, j: await r.json() }));
 const post = (id: string, p: string, body: unknown, method = 'POST') => api(id, p, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -51,7 +51,7 @@ function GuideReview({ id, qid, onDone }: { id: string; qid: number; onDone: () 
         <ul className="space-y-2">{Object.values(src).map((s: any) => <li key={s.id} className="rounded-lg bg-muted/40 p-3"><b>{s.id.startsWith('W') ? 'Web' : 'Your study material'}:</b> {s.label}<p className="mt-1 text-muted-foreground">{(s.text ?? '').slice(0, 400)}</p></li>)}</ul></details>
       {err && <p role="alert" className="mt-3 text-base text-destructive">{err}</p>}
       <div className="mt-4 flex flex-col gap-3 sm:flex-row">{d.status === 'approved'
-        ? <><p className="self-center text-base text-st-strong sm:flex-1">{d.approved_by === 'auto' ? 'Approved automatically because every check passed.' : 'You approved this answer guide.'}</p><Button variant="outline" className={cn(big, 'sm:px-6')} disabled={busy} onClick={() => decide('reject')}><X className="mr-2 size-4" aria-hidden />Don&rsquo;t use this</Button></>
+        ? <><p className="self-center text-base text-st-strong sm:flex-1">{d.approved_by === 'auto' ? 'Approved automatically because every check passed.' : d.approved_by === 'auto_minor' ? 'Approved automatically. It leans partly on web pages rather than your study material.' : 'You approved this answer guide.'}</p><Button variant="outline" className={cn(big, 'sm:px-6')} disabled={busy} onClick={() => decide('reject')}><X className="mr-2 size-4" aria-hidden />Don&rsquo;t use this</Button></>
         : <><Button className={cn(big, 'bg-st-strong text-white hover:bg-st-strong/90 sm:px-6')} disabled={busy || P.insufficient} onClick={() => decide('approve')}><Check className="mr-2 size-4" aria-hidden />Looks good, use it</Button>
           <Button variant="outline" className={cn(big, 'sm:px-6')} disabled={busy} onClick={() => decide('reject')}><X className="mr-2 size-4" aria-hidden />Don&rsquo;t use this</Button></>}</div>
     </div>

@@ -77,3 +77,14 @@ test('key terms spell out acronyms and match simple plurals', () => {
   assert.ok(keyTerms('What is AHM?').includes('allowable') && keyTerms('What is AHM?').includes('heel')); // "heeling" is stemmed to "heel"
   assert.deepEqual(keyTerms('Number of hatches'), ['number', 'hatch']); assert.equal(norm('A, b -- C'), 'a b c');
 });
+
+test('serious vs minor: web-only and one loosely related point are minor, the rest are serious', () => {
+  const web = make(r => { r.essential_points[0] = it('AHM is described on a web page.', ['W1'], 'the stability criteria were revised in 2008'); });
+  assert.match(web.c.reasons.join(' '), /web result/); assert.equal(web.c.ok, false); assert.equal(web.c.serious, false);
+  assert.equal(make().c.serious, false);
+  assert.equal(make(r => { r.insufficient = true; }).c.serious, true);
+  assert.equal(make(r => { r.essential_points.pop(); }).c.serious, true, 'under 3 essential points');
+  assert.equal(make(r => { r.model_answer = []; }).c.serious, true);
+  assert.equal(make(r => { r.essential_points[0].quote = 'AHM is always 4000 tonne metres for every ship'; }).c.serious, true, 'invented quote');
+  assert.equal(make(r => { r.essential_points[2].text = 'A heel angle over 15 degrees means the ship must not go to sea.'; }).c.serious, true, 'number not in source');
+});

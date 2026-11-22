@@ -56,7 +56,7 @@ export async function writePack(qu: any, srcs: Src[], quotes = packQuotesOn()) {
   return quotes ? { ...pack, checks: checkPack(pack, srcs) } : pack; // checks = what an automatic reviewer found wrong (empty list = nothing); stored with the pack
 }
 
-// AUTO_APPROVE_PACKS=1 (together with PACK_QUOTES=1) lets a pack that passed EVERY automatic check be approved at once, marked approved_by='auto'. Off by default. Flagged packs stay drafts.
+// AUTO_APPROVE_PACKS=1 (together with PACK_QUOTES=1) lets a pack with no SERIOUS flag be approved at once: approved_by='auto' when nothing was flagged, 'auto_minor' when only minor notes were. Off by default. Seriously flagged packs stay drafts.
 // The owner can reject (un-approve) any pack at any time before the viva starts; after start the pack is frozen in the session (H-06).
 export const autoApproveOn = () => process.env.AUTO_APPROVE_PACKS === '1' && packQuotesOn();
 let approvalReady: Promise<unknown> | null = null;
@@ -67,7 +67,7 @@ export async function maybeAutoApprove(packId: number, questionId: number, pack:
   const [o] = await q<any>(`SELECT 1 AS x FROM reference_packs WHERE question_id=$1 AND status='approved' AND id<>$2 AND COALESCE(approved_by,'owner')='owner' LIMIT 1`, [questionId, packId]);
   const d = autoApproveDecision({ checks: pack.checks, insufficient: !!pack.insufficient, essentialCount: pack.essential_points?.length ?? 0, modelAnswerCount: pack.model_answer?.length ?? 0, ownerApprovedExists: !!o });
   if (!d.ok) return false;
-  const done = await q(`UPDATE reference_packs SET status='approved', approved_at=now(), approved_by='auto' WHERE id=$1 AND status='draft' RETURNING id`, [packId]);
+  const done = await q(`UPDATE reference_packs SET status='approved', approved_at=now(), approved_by=$2 WHERE id=$1 AND status='draft' RETURNING id`, [packId, d.minor ? 'auto_minor' : 'auto']);
   return done.length > 0; // false if the owner rejected it in the meantime
 }
 

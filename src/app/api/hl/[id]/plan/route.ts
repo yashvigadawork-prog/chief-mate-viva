@@ -12,7 +12,8 @@ const USED = (qid: string) => `(SELECT count(*)::int FROM session_questions u JO
   (SELECT max(COALESCE(us.ended_at, us.started_at)) FROM session_questions u JOIN sessions us ON us.id=u.session_id WHERE u.question_id=${qid} AND u.status='asked' AND us.status='completed') AS last_used`;
 const PACKF = (qid: string) => `(SELECT status FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status,
   (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
-  (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by`;
+  (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by,
+  (SELECT (pack->'checks'->>'serious')='true' FROM reference_packs rp WHERE rp.question_id=${qid} ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_serious`;
 
 const LIST = `SELECT sq.ord, sq.question_id, sq.question_text AS text, sq.topic_code, t.title AS topic_title, sq.is_repeat, sq.times_asked_before, qu.kind, qu.source_ref,
   (SELECT status FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_status,
@@ -20,6 +21,7 @@ const LIST = `SELECT sq.ord, sq.question_id, sq.question_text AS text, sq.topic_
   (SELECT (pack->>'insufficient')='true' FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_insufficient,
   sq.swap_count, ${USED('sq.question_id')},
   (SELECT approved_by FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS approved_by,
+  (SELECT (pack->'checks'->>'serious')='true' FROM reference_packs rp WHERE rp.question_id=sq.question_id ORDER BY (status='approved') DESC, pack_version DESC LIMIT 1) AS pack_serious,
   COALESCE(tm.status,'Not yet tested') AS mastery
   FROM session_questions sq JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code LEFT JOIN topic_mastery tm ON tm.topic_code=sq.topic_code
   WHERE sq.session_id=$1 ORDER BY sq.ord`;
@@ -42,7 +44,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const rows = await q(`SELECT * FROM (SELECT qu.id, qu.text, qu.topic_code, qu.kind, ${PACKF('qu.id')}, ${USED('qu.id')},
         EXISTS (SELECT 1 FROM session_questions sq WHERE sq.session_id=$1 AND sq.question_id=qu.id) AS in_viva
       FROM questions qu WHERE qu.active AND qu.topic_code IS NOT NULL AND (qu.text ILIKE $2 OR qu.topic_code ILIKE $2)) g
-      WHERE pack_status='approved' OR (pack_status='draft' AND pack_insufficient=false)
+      WHERE pack_status='approved' OR (pack_status='draft' AND pack_insufficient=false AND pack_serious IS NOT TRUE)
       ORDER BY (used_count>0), (pack_status<>'approved'), (kind<>'supplied'), length(text) LIMIT 80`, [id, term]);
     return NextResponse.json({ results: rows });
   }

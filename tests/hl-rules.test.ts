@@ -26,7 +26,7 @@ test('H-04: automatic approval is off unless both switches are set, needs the pu
   const auto = s.slice(s.indexOf('export async function maybeAutoApprove'), s.indexOf('// Drafts a private examiner'));
   assert.match(auto, /if \(!on\) return false/); assert.match(auto, /autoApproveDecision\(/); assert.match(auto, /if \(!d\.ok\) return false/);
   assert.ok(auto.indexOf('if (!d.ok) return false') < auto.indexOf("SET status='approved'"), 'the decision must come before the update');
-  assert.match(auto, /approved_by='auto'/); assert.match(auto, /status='draft'/); // only a draft can be auto-approved, never a rejected pack
+  assert.match(auto, /approved_by=\$2/); assert.match(auto, /'auto_minor' : 'auto'/); assert.match(auto, /status='draft'/); // only a draft can be auto-approved, never a rejected pack
 });
 test('H-04: automatic approval is applied once, right after a pack is saved, and nowhere else', () => {
   const callers = src.filter(f => f !== HLPACK && /maybeAutoApprove\(/.test(read(f))); assert.deepEqual(callers, []);

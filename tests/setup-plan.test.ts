@@ -50,3 +50,8 @@ test('a run always terminates: each round either does work or is done', () => {
   }
   assert.ok(rounds < 100, `ended after ${rounds} rounds`);
 });
+
+test('a draft with a serious flag is swapped out, not left for you to check', () => {
+  assert.equal(slotState(s(1, { pack_status: 'draft', pack_insufficient: false, pack_serious: true }), none), 'needs_swap');
+  assert.equal(slotState(s(1, { pack_status: 'draft', pack_insufficient: false, pack_serious: false }), none), 'ready');
+});

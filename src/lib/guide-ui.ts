@@ -1,15 +1,17 @@
 // Plain-words rules for the human viva set-up screens (Phase 1 of the redesign). Pure (no database, no browser), so every label and rule can be tested.
 // "Answer guide" is the on-screen name for a reference pack; the database and the API keep the old name.
 
-export type PackFacts = { pack_status: string | null; pack_insufficient: boolean | null; approved_by?: string | null };
+export type PackFacts = { pack_status: string | null; pack_insufficient: boolean | null; approved_by?: string | null; pack_serious?: boolean | null };
 export type CardInfo = { state: 'ready_auto' | 'ready' | 'check' | 'failed' | 'none'; label: string; tone: 'good' | 'warn' | 'bad' | 'idle'; action: 'none' | 'check' | 'swap' | 'make' };
 
 // One status per question, in words a first-time helper understands, and the ONE button that makes sense for it.
 export function cardInfo(s: PackFacts): CardInfo {
-  if (s.pack_status === 'approved') return s.approved_by === 'auto'
+  if (s.pack_status === 'approved') return s.approved_by === 'auto_minor'
+    ? { state: 'ready_auto', label: 'Ready, from web sources', tone: 'good', action: 'none' }
+    : s.approved_by === 'auto'
     ? { state: 'ready_auto', label: 'Ready, checked automatically', tone: 'good', action: 'none' }
     : { state: 'ready', label: 'Ready', tone: 'good', action: 'none' };
-  if (s.pack_status === 'draft' && s.pack_insufficient !== true) return { state: 'check', label: 'Needs your check', tone: 'warn', action: 'check' };
+  if (s.pack_status === 'draft' && s.pack_insufficient !== true && s.pack_serious !== true) return { state: 'check', label: 'Needs your check', tone: 'warn', action: 'check' };
   if (s.pack_status === 'draft') return { state: 'failed', label: "Couldn't make an answer guide", tone: 'bad', action: 'swap' };
   if (s.pack_status === 'rejected') return { state: 'failed', label: 'Not being used', tone: 'bad', action: 'swap' };
   return { state: 'none', label: 'No answer guide yet', tone: 'idle', action: 'make' };

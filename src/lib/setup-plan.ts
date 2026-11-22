@@ -2,15 +2,15 @@
 // The page runs the rounds; this only answers "what next?".
 import { swapAllowed } from './swap.ts';
 
-export type Slot = { ord: number; question_id: number; pack_status: string | null; pack_insufficient: boolean | null; swap_count: number };
+export type Slot = { ord: number; question_id: number; pack_status: string | null; pack_insufficient: boolean | null; pack_serious?: boolean | null; swap_count: number };
 export type SlotState = 'ready' | 'needs_swap' | 'needs_draft' | 'stuck';
 
 // ready: a pack exists and is not insufficient (approved, or a draft waiting for your review). needs_swap: the pack came back insufficient or was rejected.
 // needs_draft: no pack yet. stuck: this run already gave up on the question (it could not be drafted or swapped), so it is never retried in a loop.
 export function slotState(s: Slot, gaveUp: Set<number>): SlotState {
   if (gaveUp.has(s.question_id)) return 'stuck';
-  if (s.pack_status === 'approved' || (s.pack_status === 'draft' && s.pack_insufficient === false)) return 'ready';
-  if (s.pack_status === 'rejected' || (s.pack_status === 'draft' && s.pack_insufficient === true)) return 'needs_swap';
+  if (s.pack_status === 'approved' || (s.pack_status === 'draft' && s.pack_insufficient === false && s.pack_serious !== true)) return 'ready';
+  if (s.pack_status === 'rejected' || (s.pack_status === 'draft' && (s.pack_insufficient === true || s.pack_serious === true))) return 'needs_swap';
   return 'needs_draft';
 }
 

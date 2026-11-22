@@ -53,21 +53,24 @@ export function assemblePack(j: any, srcs: Src[], qu: { text: string; topic_code
 export type AssembledPack = ReturnType<typeof assemblePack>;
 
 // ---- the checks
-export type Check = { ok: boolean; reasons: string[]; items: number; verified: number };
+// serious = at least one reason that makes the pack untrustworthy (the sources are thin, items are not backed by their source, the whole pack is off-topic). A pack with only minor reasons
+// (it leans on a web result, or one point is loosely related) is usable and is approved automatically with a label; a serious one is swapped out for another question.
+export type Check = { ok: boolean; serious?: boolean; reasons: string[]; items: number; verified: number };
 // ok = nothing to flag. Every reason is a plain sentence saying what is wrong and how many items it affects.
 export function checkPack(pack: AssembledPack, srcs: Src[]): Check {
   const byId = new Map(srcs.map(s => [s.id, s])), reasons: string[] = [];
+  let serious = false; const flag = (why: string, isSerious: boolean) => { reasons.push(why); serious ||= isSerious; };
   const all = LISTS.flatMap(k => pack[k] as Item[]);
   const textOf = (it: Item) => it.src.map(id => byId.get(id)?.text ?? '').join(' ');
-  if (pack.insufficient) reasons.push('The sources do not support enough for a trustworthy pack.');
-  if (pack.essential_points.length < 3) reasons.push(`Only ${pack.essential_points.length} essential point${pack.essential_points.length === 1 ? '' : 's'} (at least 3 are needed).`);
-  if (!pack.model_answer.length) reasons.push('There is no model answer.');
+  if (pack.insufficient) flag('The sources do not support enough for a trustworthy pack.', true);
+  if (pack.essential_points.length < 3) flag(`Only ${pack.essential_points.length} essential point${pack.essential_points.length === 1 ? '' : 's'} (at least 3 are needed).`, true);
+  if (!pack.model_answer.length) flag('There is no model answer.', true);
   const noQuote = all.filter(it => !it.quote_ok).length;
-  if (noQuote) reasons.push(`${noQuote} of ${all.length} items have no quote that appears word for word in the source they cite.`);
+  if (noQuote) flag(`${noQuote} of ${all.length} items have no quote that appears word for word in the source they cite.`, true);
   const webOnly = all.filter(it => it.src.every(id => byId.get(id)?.kind === 'web')).length;
-  if (webOnly) reasons.push(`${webOnly} item${webOnly === 1 ? ' relies' : 's rely'} only on a web result, not your study material.`);
+  if (webOnly) flag(`${webOnly} item${webOnly === 1 ? ' relies' : 's rely'} only on a web result, not your study material.`, false);
   const badNum = all.filter(it => { const have = numbersIn(textOf(it)); return [...numbersIn(it.text)].some(n => !have.has(n)); }).length;
-  if (badNum) reasons.push(`${badNum} item${badNum === 1 ? ' contains' : 's contain'} a number that is not in the source ${badNum === 1 ? 'it cites' : 'they cite'}.`);
+  if (badNum) flag(`${badNum} item${badNum === 1 ? ' contains' : 's contain'} a number that is not in the source ${badNum === 1 ? 'it cites' : 'they cite'}.`, true);
   // Relevance, in two levels so a tangential-but-sourced point is not flagged: every essential point must share at least one key word with a source it cites,
   // and somewhere in the pack a cited source must cover at least two of the question's key words (otherwise the whole pack is about something else).
   const terms = keyTerms(pack.question), need = Math.min(2, terms.length);
@@ -75,7 +78,7 @@ export function checkPack(pack: AssembledPack, srcs: Src[]): Check {
     const hits = (it: Item) => Math.max(0, ...it.src.map(id => termHits(terms, byId.get(id)?.text ?? '')));
     const best = Math.max(0, ...pack.essential_points.map(hits));
     const unrelated = best < need ? pack.essential_points.length : pack.essential_points.filter(it => hits(it) < 1).length;
-    if (unrelated) reasons.push(`${unrelated} essential point${unrelated === 1 ? ' cites a source that does' : 's cite sources that do'} not mention the question's key words.`);
+    if (unrelated) flag(`${unrelated} essential point${unrelated === 1 ? ' cites a source that does' : 's cite sources that do'} not mention the question's key words.`, best < need); // the whole pack is about something else = serious; one loosely related point = minor
   }
-  return { ok: reasons.length === 0, reasons, items: all.length, verified: all.length - noQuote };
+  return { ok: reasons.length === 0, serious, reasons, items: all.length, verified: all.length - noQuote };
 }

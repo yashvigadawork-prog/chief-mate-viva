@@ -34,3 +34,8 @@ test('not-used-yet guides stay in front, used ones are separate', () => {
   const r = splitByUse([{ id: 1, used_count: 0 }, { id: 2, used_count: 2 }, { id: 3, used_count: 0 }]);
   assert.deepEqual([r.fresh.map(x => x.id), r.used.map(x => x.id)], [[1, 3], [2]]);
 });
+
+test('a seriously flagged draft is "failed" with a swap, and a minor-approved guide says it leans on web sources', () => {
+  assert.equal(cardInfo({ pack_status: 'draft', pack_insufficient: false, pack_serious: true }).action, 'swap');
+  assert.equal(cardInfo({ pack_status: 'approved', pack_insufficient: false, approved_by: 'auto_minor' }).label, 'Ready, from web sources');
+});

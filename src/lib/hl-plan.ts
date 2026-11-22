@@ -8,11 +8,11 @@ export const ensureSwapColumns = () => (ready ??= q(`ALTER TABLE session_questio
   .then(() => q(`ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swapped_from jsonb NOT NULL DEFAULT '[]'`)).catch(() => { ready = null; }));
 
 // Every active question in a topic, with what the picking rule needs to know about it.
-async function topicCandidates(topic: string, inViva: Set<number>, swappedOut: Set<number>): Promise<Cand[]> {
+export async function topicCandidates(topic: string, inViva: Set<number>, swappedOut: Set<number>): Promise<Cand[]> {
   const rows = await q<any>(`SELECT qu.id, qu.text, qu.kind,
       EXISTS (SELECT 1 FROM reference_packs p WHERE p.question_id=qu.id AND p.status='approved') AS approved,
-      EXISTS (SELECT 1 FROM reference_packs p WHERE p.question_id=qu.id AND p.status='draft' AND (p.pack->>'insufficient')='false') AS draft_ok,
-      EXISTS (SELECT 1 FROM reference_packs p WHERE p.question_id=qu.id AND p.created_at > now() - ($2 || ' days')::interval AND (p.status='rejected' OR (p.status='draft' AND (p.pack->>'insufficient')='true'))) AS failed_recently,
+      EXISTS (SELECT 1 FROM reference_packs p WHERE p.question_id=qu.id AND p.status='draft' AND (p.pack->>'insufficient')='false' AND (p.pack->'checks'->>'serious') IS DISTINCT FROM 'true') AS draft_ok,
+      EXISTS (SELECT 1 FROM reference_packs p WHERE p.question_id=qu.id AND p.created_at > now() - ($2 || ' days')::interval AND (p.status='rejected' OR (p.status='draft' AND ((p.pack->>'insufficient')='true' OR (p.pack->'checks'->>'serious')='true')))) AS failed_recently,
       EXISTS (SELECT 1 FROM session_questions sq JOIN sessions s ON s.id=sq.session_id WHERE sq.question_id=qu.id AND sq.status='asked' AND s.status='completed') AS asked_before
     FROM questions qu WHERE qu.active AND qu.topic_code=$1`, [topic, String(FAIL_MEMORY_DAYS)]);
   return rows.map(r => ({ id: r.id, text: r.text, kind: r.kind, approved: r.approved, draftOk: r.draft_ok, failedRecently: r.failed_recently, askedBefore: r.asked_before, inViva: inViva.has(r.id), swappedOut: swappedOut.has(r.id) }));
