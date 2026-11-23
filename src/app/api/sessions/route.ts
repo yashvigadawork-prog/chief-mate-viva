@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { q, tx } from '@/lib/db';
 import { planSession } from '@/lib/select';
+import { searchAhead } from '@/lib/search-ahead';
 
 export const maxDuration = 60;
 
@@ -21,5 +22,6 @@ export async function POST(req: Request) {
   await tx(planned.map((p, i) => [
     `INSERT INTO session_questions(session_id,ord,question_id,topic_code,is_repeat,times_asked_before,material,material_quality) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [row.id, i + 1, p.question_id, p.topic_code, p.is_repeat, p.times_asked_before, JSON.stringify(p.retrieval.excerpts), p.retrieval.quality]]));
+  await searchAhead(row.id).catch(() => {}); // web facts for questions the study material does not cover; never stops the exam from starting
   return NextResponse.json({ id: row.id });
 }

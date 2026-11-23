@@ -3,6 +3,7 @@ import { GoogleGenAI, Modality } from '@google/genai';
 
 import { ConnGuard } from './conn-guard';
 import { isFreshStart, recap, saidMoveOn, waitingForCandidate, type RState } from './recap';
+import { bareMoveOn, leakedCall, stripLeak } from './leak';
 
 const MIC = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
 const HIDDEN_PAUSE_MS = 45_000; // screen off for this long: close the voice connection instead of paying for silence; it resumes on return
@@ -38,6 +39,7 @@ export class LiveExam {
   private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
   private guard = new ConnGuard(); private micAn!: AnalyserNode; private pcmNode!: AudioWorkletNode; private wake: any = null;
   private resumed = false; private paused = false; private reconnectPending = false; private hiddenTimer: any = null; private usage = { n: 0, prompt: 0, response: 0, total: 0, max: 0, last: null as any };
+   private curRaw = ''; private leakDone = false; private feeding = false; private lastRealNext = 0;
    private awaitNext = false; private idleSince = 0; private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
 
   private iid = Math.random().toString(36).slice(2); private chan: BroadcastChannel | null = null;
@@ -166,7 +168,7 @@ export class LiveExam {
     }
     const calls = m.toolCall?.functionCalls;
     if (calls?.length) {
-      this.awaitNext = false; this.flushCur();
+      this.awaitNext = false; this.flushCur(); if (calls.some((c: any) => c.name === 'next_question' || c.name === 'start_question')) this.lastRealNext = Date.now();
       const responses = [];
       for (const c of calls) {
         let out: any = {};
@@ -186,8 +188,31 @@ export class LiveExam {
       this.flushCur();
       this.cur = { seq: ++this.seq, role, text: '', ord: this.ord, kind: role === 'examiner' ? (this.pendingKind ?? 'followup') : 'answer' };
       if (role === 'examiner') this.pendingKind = null;
+      this.curRaw = ''; this.leakDone = false;
     }
-    this.cur.text += text; this.emit();
+    this.curRaw += text; this.cur.text = role === 'examiner' ? stripLeak(this.curRaw) : this.curRaw; this.emit();
+    // The examiner wrote a command as text instead of making it, so nothing ran. Run it here, once per turn, and give the examiner the result.
+    if (role === 'examiner' && !this.leakDone) { const c = leakedCall(this.curRaw); if (c) { this.leakDone = true; void this.runLeaked(c); } }
+  }
+  private async runLeaked(c: 'next_question' | 'end_exam') {
+    if (this.stopped || Date.now() - this.lastRealNext < 4000) return; // a real call just ran: do not move on twice
+    if (c === 'end_exam' && (this.timeUp || (this.state.total > 0 && this.ord >= this.state.total))) { setTimeout(() => this.finish(this.timeUp ? 'time' : 'finished'), 6000); return; }
+    await this.feedNext('The command you just wrote as text did not run, so the exam software ran it for you.');
+  }
+  // Fetch the next planned main question ourselves and hand it to the examiner (used when the examiner wrote the command as text, or said "Next." and stopped).
+  private async feedNext(why: string) {
+    if (this.feeding || !this.session) return; this.feeding = true; this.awaitNext = false;
+    try {
+      this.flushCur();
+      const out: any = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: 'next_question', args: {} })).json();
+      if (this.stopped || !this.session) return;
+      if (out.done) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] All main questions are done. Give one short flat closing line and call end_exam.' }] }], turnComplete: true }); return; }
+      if (!out.ord) return;
+      this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord);
+      const slim = { ...out, excerpts: (out.excerpts ?? []).slice(0, 4).map((e: any) => ({ source: e.source, text: String(e.text).slice(0, 700) })) };
+      this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${why} Result of next_question: ${JSON.stringify(slim)}\nAsk THIS question now in your own words (say a flat "Next." first only if you have not just said it). Do not ask any other main question. Always make real function calls; never write a command as text.` }] }], turnComplete: true });
+    } catch { /* the stall watchdog or the next turn tries again */ }
+    finally { this.feeding = false; }
   }
   private flushCur() { if (this.cur?.text.trim()) { this.lines.push(this.cur); this.unsent.push(this.cur); } this.cur = null; this.emit(); }
   private emit() { this.h.onLines(this.cur ? [...this.lines, this.cur] : [...this.lines]); }
@@ -232,8 +257,9 @@ export class LiveExam {
     if (!this.timeUp && el >= this.durationMin && this.session) { this.timeUp = true; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] Time is up. Give one short flat closing line and call end_exam now.' }] }], turnComplete: true }); } catch {} }
     // The examiner sometimes says "Next." and then stops without asking anything. If the room has been silent for a few seconds, tell it to carry on.
     if (this.awaitNext && now - this.idleSince > STALL_MS && this.lastSpeech < this.idleSince && !this.examinerSpeaking() && this.session && !this.timeUp) {
-      this.awaitNext = false;
-      try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] You told the candidate to move on but have not asked the next question. Call next_question now and ask the new question. Do not wait for the candidate.' }] }], turnComplete: true }); } catch {}
+      this.awaitNext = false; const last = this.lines[this.lines.length - 1];
+      if (last && bareMoveOn(last.text)) void this.feedNext('You said "Next." but did not ask the next question.'); // just "Next.": fetch it for the examiner instead of hoping it calls the function
+      else try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] You told the candidate to move on but have not asked the next question. Call next_question now and ask the new question. Do not wait for the candidate.' }] }], turnComplete: true }); } catch {}
     }
     if (this.timeUp && el >= this.durationMin + 1.5) this.finish('time');
   }

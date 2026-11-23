@@ -6,6 +6,9 @@ export const questionBlock = (b: Block) =>
   `TOPIC ${b.topic}\nMAIN QUESTION: ${b.question}\n\nSTUDY MATERIAL EXCERPTS (material match quality: ${b.quality}):\n${b.excerpts}\n\n` +
   `WEB RESULTS THE EXAMINER FETCHED DURING THIS QUESTION (not from the study material): ${b.web}\n\nCONVERSATION (main question, follow-ups, answers):\n${b.convo}`;
 
+// The marker names the excerpts it relied on. It sometimes writes the numbers as text ("780" or "[780]"): read every form as a number and keep only ones that were really sent.
+export const citedIds = (raw: unknown, sent: Set<number>) => (Array.isArray(raw) ? raw : []).map(i => Number(String(i).match(/\d+/)?.[0])).filter(n => sent.has(n));
+
 export const reply = (keys: string[]) =>
   `{"basis":"material"|"web"|"mixed"|"insufficient","supporting_excerpt_ids":[ids],"missing":"what was missing if insufficient, else empty","scores":{${keys.map(k => `"${k}":{"score":1-5,"explanation":"...","evidence":["exact quote"]}`).join(',')}},"gaps":["specific technical gaps the examiner exposed"],"safety_errors":["any safety-critical mistake, else empty"]}`;
 

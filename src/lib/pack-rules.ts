@@ -21,6 +21,10 @@ const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, '');
 // The question's own words, acronyms spelled out, lightly stemmed ("hatches" and "hatch" match).
 export const keyTerms = (question: string) => [...new Set(norm(expandAcronyms(question).text).split(' ').filter(w => w.length >= 3 && !STOP.has(w)).map(stem))];
 const termHits = (terms: string[], text: string) => { const have = new Set(norm(text).split(' ').map(stem)); return terms.filter(t => have.has(t)).length; };
+// Do the excerpts really cover the question? At least one must contain min(2, number of key words) of the question's key words.
+export const coversQuestion = (question: string, texts: string[]) => { const terms = keyTerms(question), need = Math.min(2, terms.length); return !need || texts.some(t => termHits(terms, t) >= need); };
+// Search the web BEFORE the exam for this question? Yes unless the study material matched strongly AND really covers it. Then the examiner and the marker both start from a checked fact.
+export const needsSearchAhead = (quality: string | null | undefined, question: string, texts: string[]) => quality !== 'strong' || !coversQuestion(question, texts);
 const numbersIn = (s: string) => new Set((s.match(/\d+(?:[.,]\d+)?/g) ?? []).map(n => n.replace(/,/g, '')));
 
 // ---- building a pack from the model's reply

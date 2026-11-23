@@ -2,7 +2,7 @@ import { q, tx } from './db';
 import { retrieve } from './material';
 import { generate, AiWait, type Task } from './ai';
 import { pool } from './pool';
-import { groupPrompt, singlePrompt, type Block } from './marking-prompt';
+import { citedIds, groupPrompt, singlePrompt, type Block } from './marking-prompt';
 import { applyScore, decay, fresh, techMean, type Mastery, type MasteryCfg } from './mastery';
 
 type Cat = { key: string; tier: number; name: string; descriptor: string };
@@ -56,10 +56,13 @@ function validate(j: any, p: Prep, t1: Cat[]) {
   if (!j?.scores) return null;
   const ids = new Set((p.sq.material as any[]).map(e => e.id));
   let basis = j.basis as string;
-  const sup = (j.supporting_excerpt_ids ?? []).filter((i: number) => ids.has(i));
+  const sup = citedIds(j.supporting_excerpt_ids, ids);
+  const claimed = basis;
   if ((basis === 'material' || basis === 'mixed') && !sup.length) basis = p.webHappened ? 'web' : 'insufficient';
   if (basis === 'web' && !p.webHappened) basis = 'insufficient';
-  const out: any = { material: p.sq.material, basis, missing: j.missing, gaps: j.gaps ?? [], safety: j.safety_errors ?? [], scores: {}, bad: 0 };
+  // Say the real reason: the marker's own citation could not be checked (not "the material did not cover this").
+  const missing = basis === 'insufficient' && claimed !== 'insufficient' && !j.missing ? 'The marker did not name any of the study-material excerpts it was given, so its mark could not be checked.' : j.missing;
+  const out: any = { material: p.sq.material, basis, missing, gaps: j.gaps ?? [], safety: j.safety_errors ?? [], scores: {}, bad: 0 };
   for (const c of t1) {
     const s = j.scores[c.key]; if (!s) { out.bad++; continue; }
     const ev = (s.evidence ?? []).filter((e: string) => quoteOk(e, p.answer));

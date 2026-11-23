@@ -23,13 +23,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!sq) sq = (await q<any>(base + `sq.status='planned' ORDER BY sq.ord LIMIT 1`, [id]))[0];
     if (!sq) return NextResponse.json({ done: true, note: 'No more main questions. Close the exam and call end_exam.' });
     await q(`UPDATE session_questions SET status='asked' WHERE id=$1`, [sq.id]);
-    const note = sq.material_quality === 'strong' ? 'Material covers this well.'
+    // A web fact found before the exam for this very question (see search-ahead.ts).
+    const [pre] = await q<any>(`SELECT result FROM search_log WHERE session_question_id=$1 AND origin='prep' AND result IS NOT NULL ORDER BY id LIMIT 1`, [sq.id]);
+    const note = pre ? 'A web result for this question is in web_result (it is NOT from the study material). Use it for any point the excerpts do not cover; call web_search only for what neither covers.'
+      : sq.material_quality === 'strong' ? 'Material covers this well.'
       : sq.material_quality === 'weak' ? 'Material only partly covers this. For any point the excerpts do not cover, call web_search before judging.'
       : 'The uploaded material does NOT cover this. Call web_search for the facts before judging any answer.';
     return NextResponse.json({
       ord: sq.ord, question: sq.text, question_origin: sq.kind === 'supplied' ? 'real surveyor/captain question' : 'built from the syllabus',
       topic: `${sq.topic_code} ${sq.topic_title}`, syllabus_items: sq.items, is_repeat: sq.is_repeat,
-      material_quality: sq.material_quality, note,
+      material_quality: sq.material_quality, note, ...(pre ? { web_result: String(pre.result).slice(0, 3000) } : {}),
       unverified_recollections: (sq.notes as string[]).slice(0, 5),
       excerpts: (sq.material as any[]).map(e => ({ id: e.id, source: `${e.doc} ${e.pages}`, text: e.text })),
     });
