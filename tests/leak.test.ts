@@ -30,6 +30,11 @@ test('the written-out command is removed and the spoken words stay', () => {
 test('a command still being typed is hidden from the screen as it arrives', () => {
   for (const part of ['Next. <tools', 'Next. <tools>\n<call:next_qu', 'Next. <function_calls> <function_callname="next']) assert.equal(stripLeak(part), 'Next.');
 });
+test('24 Nov: pages of literal \\n, "(No response required)" and a narrated call are removed', () => {
+  const raw = 'Sit down. Let us begin. ' + '\\n '.repeat(60) + '(No response required) ' + '\\n '.repeat(30) + '* **`next_question` call for Question 1 starts.*';
+  assert.equal(stripLeak(raw), 'Sit down. Let us begin.');
+  assert.equal(stripLeak('Next. What are ECA and SECA?'), 'Next. What are ECA and SECA?');
+});
 test('only a bare "Next." counts as stopping without a question', () => {
   assert.equal(bareMoveOn('Next.'), true); assert.equal(bareMoveOn('Hm. Next.'), true); assert.equal(bareMoveOn('Next. <call:next_question/>'), true);
   assert.equal(bareMoveOn('Next. Explain the procedure for securing timber deck cargo according to the CSS Code.'), false); // a real question, even without a question mark

@@ -11,6 +11,8 @@ export const stripLeak = (t: string) => t
   .replace(/<tools>[\s\S]*?<\/tools>/g, '').replace(/<function_calls>[\s\S]*?<\/function_calls>/g, '')
   .replace(/<call:[^>]*>/g, '').replace(/<function_call[^>]*>/g, '').replace(/<\/?(?:tools|function_calls)>/g, '')
   .replace(/<(?:tools|function_calls|call:|function_call)[\s\S]*$/, '') // a command still arriving, cut off mid-way
+  .replace(/(?:\\n\s*)+/g, ' ').replace(/\(No response required\)/gi, '') // 24 Nov: pages of a literal backslash-n, then "(No response required)"
+  .replace(/[*\s]*`(?:next_question|end_exam|lookup_material|web_search|tone_check|request_nudge)`[^.\n]*\.?\**/g, '') // ...and a narrated "`next_question` call for Question 1 starts."
   .replace(/[ \t]+\n/g, '\n').replace(/\s+/g, ' ').trim();
 
 // "Next." / "Hm. Next." and nothing else: the examiner told the candidate to move on but asked nothing. A long line is a real question, even without a question mark.
