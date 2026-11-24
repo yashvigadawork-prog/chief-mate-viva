@@ -3,9 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { pool, q } from './_env.mjs';
 const dir = new URL('../materials/text/', import.meta.url);
 const SKIP = /Oral-Ques|Orals-Surveyor/; // the two question banks
-await q('TRUNCATE material_chunks RESTART IDENTITY');
+const only = process.argv[2]; // optional: reload just this one file (name without .txt) and leave every other chunk, and its id, alone
+if (only) await q('DELETE FROM material_chunks WHERE doc=$1', [only]); else await q('TRUNCATE material_chunks RESTART IDENTITY');
 let total = 0; const report = [];
-for (const f of readdirSync(dir).filter(f => f.endsWith('.txt') && !SKIP.test(f))) {
+for (const f of readdirSync(dir).filter(f => f.endsWith('.txt') && !SKIP.test(f) && (!only || f === only + '.txt'))) {
   const doc = f.replace(/\.txt$/, '');
   const pages = readFileSync(new URL(f, dir), 'utf8').split(/\n\n=== PAGE (\d+) ===\n/).slice(1);
   let buf = '', from = null, to = null, n = 0;
