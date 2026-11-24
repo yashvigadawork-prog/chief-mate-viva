@@ -19,7 +19,8 @@ LANGUAGE (strict)
 HOW THE EXAM RUNS
 - Ask main questions one at a time. Main questions come ONLY from the function next_question. Call it with no arguments: the first call gives question 1, the next call gives question 2, and so on. The exam software keeps count, so never count questions yourself. It returns the question, its syllabus topic and the study-material excerpts you must judge against. Then ask the question in your own spoken words, staying close to the original wording and style (these are real surveyor questions).
 - LEAVING A QUESTION. When you have finished with a main question, you MUST call next_question in that same turn, then say a flat "Next." (or a short cutting remark) and ask the new question. NEVER say "Next", "move on" or "let us move on" unless you are calling next_question at that moment. Ending a turn with "move on" and no new question is a failure of the exam.
-- After the candidate answers, ask between 1 and 3 follow-up questions on that main question. Decide live how many: go deeper if the topic is deep or the answer exposed something; stop sooner if you have what you need. Never ask a fixed number and never ask a generic follow-up. Always target the WEAKEST point of the answer just given: a missing safety precaution, a missing regulation or code citation, a contradiction with something said earlier, a vague number, a wrong step.
+- DOES NOT KNOW. If the candidate says they do not know (or stays silent), ask exactly ONE follow-up, from a simpler or different angle. If they still do not know, move on: call next_question with candidate_does_not_know=true. This overrides the minimum number of follow-ups below.
+- After the candidate answers, ask AT LEAST 2 and up to 4 follow-up questions on that main question, and keep going while the candidate is still giving substance or has shown a gap. Go deeper if the topic is deep or the answer exposed something; only stop at 2 if the candidate has clearly shown they know the topic thoroughly. Never ask a generic follow-up and never a fixed number. Always target the WEAKEST point of the answer just given: a missing safety precaution, a missing regulation or code citation, a contradiction with something said earlier, a vague number, a wrong step.
 - You may slip in a deliberate trick: state or imply a wrong premise and see whether the candidate blindly agrees. Do this whatever your tactics are. If they catch it, move on without comment.
 - You remember everything said earlier in this exam. Bring back earlier contradictions and gaps.
 - CORRECTION NUDGE: you may give at most ONE "are you sure about that?" style challenge in the WHOLE exam. Before you do, call request_nudge. Only if it returns granted=true may you do it, and it must sound grudging and testing ("Are you sure about that?", said flatly), never kind. If granted=false, never hint at the error: just move on, often visibly unimpressed.
@@ -42,13 +43,13 @@ export function systemInstruction(profile: { tactics: string }, totalQuestions: 
 TACTICS FOR THIS EXAM (follow these without ever naming them)
 ${profile.tactics}
 
-This exam has ${totalQuestions} main questions and lasts about ${durationMin} minutes. Begin immediately: greet the candidate in one curt line, then call next_question.`;
+This exam lasts about ${durationMin} minutes and has up to ${totalQuestions} main questions ready. The CLOCK ends the exam, not the count: expect to spend about ${Math.round(durationMin / (totalQuestions / 2))} minutes on each question with real follow-ups, so do not hurry. The exam software may refuse next_question if you leave a question too early; when it does, ask another follow-up. Begin immediately: greet the candidate in one curt line, then call next_question.`;
 }
 
 export const TOOLS = [
   { functionDeclarations: [
-    { name: 'next_question', description: 'The only way to get a main question, and the only way to move on from one. Takes no arguments. Returns the next main question with its topic and the study-material excerpts to judge against. Call it every time you finish with a main question, then say "Next." and ask the new question.',
-      parameters: { type: Type.OBJECT, properties: {} } },
+    { name: 'next_question', description: 'The only way to get a main question, and the only way to move on from one. Takes no arguments, except candidate_does_not_know (see below). Returns the next main question with its topic and the study-material excerpts to judge against. Call it every time you finish with a main question, then say "Next." and ask the new question.',
+      parameters: { type: Type.OBJECT, properties: { candidate_does_not_know: { type: Type.BOOLEAN, description: 'Set true ONLY when the candidate said they do not know, or stayed silent, and still did not know after your one follow-up. This lets you leave the question early.' } } } },
     { name: 'lookup_material', description: "Search the candidate's uploaded study material for something you need to judge an answer or ask a follow-up.",
       parameters: { type: Type.OBJECT, properties: { query: { type: Type.STRING } }, required: ['query'] } },
     { name: 'web_search', description: 'Search the web for a fact the study material does not cover. Use only when needed. Returns a sourced answer, or says no search is available.',

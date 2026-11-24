@@ -7,7 +7,7 @@ import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const LENGTHS = [{ v: 25, q: '6 main questions', t: 'Short sitting' }, { v: 45, q: '12 main questions', t: 'Full sitting' }];
+const LENGTHS = [{ v: 25, q: 'About 6 to 10 main questions', t: 'Short sitting' }, { v: 45, q: 'About 12 to 18 main questions', t: 'Full sitting' }];
 const MODES = [
   { v: 'minimal', t: 'Minimal', d: 'Only a calm indicator of whose turn it is. No transcript, no timer.' },
   { v: 'full', t: 'Full detail', d: 'Indicator, live waveform, live transcript, timer and the topic being tested.' },

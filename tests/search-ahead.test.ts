@@ -30,7 +30,7 @@ test('search ahead: strong material that really covers the question does not sea
   assert.equal(coversQuestion('', []), true); // no key words to check: nothing to flag
 });
 test('set-up searches ahead, the examiner is given the saved result, and the marker reads the same rows', () => {
-  assert.match(src('app/api/sessions/route.ts'), /await searchAhead\(row\.id\)\.catch/);
+  assert.match(src('app/api/sessions/route.ts'), /await searchAhead\(row\.id, 25_000, target\)\.catch/);
   const t = src('app/api/sessions/[id]/tool/route.ts'); assert.match(t, /origin='prep'/); assert.match(t, /web_result/);
   const a = src('lib/search-ahead.ts'); assert.match(a, /'prep'/); assert.match(a, /session_question_id/); assert.match(a, /pickStored/);
   assert.match(src('lib/scoring.ts'), /FROM search_log WHERE session_id=\$1/); // the marker already reads every search saved for the session, by question

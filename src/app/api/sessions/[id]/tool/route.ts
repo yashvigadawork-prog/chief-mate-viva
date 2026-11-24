@@ -3,6 +3,7 @@ import { q } from '@/lib/db';
 import { retrieve } from '@/lib/material';
 import { webSearch } from '@/lib/websearch';
 import { pickStored, MAX_AGE_DAYS } from '@/lib/search-store';
+import { tooSoon, stuck } from '@/lib/pacing';
 
 export const maxDuration = 30;
 
@@ -19,10 +20,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const base = `SELECT sq.*, qu.text, qu.kind, qu.source_ref, qu.notes, t.title AS topic_title, t.items FROM session_questions sq
       JOIN questions qu ON qu.id=sq.question_id JOIN topics t ON t.code=sq.topic_code WHERE sq.session_id=$1 AND `;
     // next_question always gives the next unasked question. The old start_question asking again for the open question just returns it.
+    // Pacing: not yet. Keeps the examiner on this question (follow-ups) until it has had its minimum time, unless the exam is nearly over.
+    if (name === 'next_question') {
+      const [t] = await q<any>(`SELECT extract(epoch FROM now() - COALESCE((SELECT min(ts) FROM turns WHERE session_id=$1), $2))::int AS elapsed,
+        (SELECT extract(epoch FROM now() - asked_at)::int FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1) AS on_q,
+        (SELECT text FROM turns WHERE session_id=$1 AND role='candidate' AND ts >= (SELECT asked_at FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1) ORDER BY client_seq DESC LIMIT 1) AS latest,
+        (SELECT count(*) FROM turns WHERE session_id=$1 AND role='examiner' AND ts >= (SELECT asked_at FROM session_questions WHERE session_id=$1 AND status='asked' ORDER BY ord DESC LIMIT 1))::int AS ex_lines,
+        (SELECT extract(epoch FROM now() - max(ts))::int FROM turns WHERE session_id=$1 AND role='examiner') AS since_ex`, [id, s.started_at]);
+      const left = s.duration_min * 60 - t.elapsed;
+      // The examiner says the candidate is stuck: believe it only if the saved transcript agrees (it cannot just claim it to skip ahead).
+      if (!(args.candidate_does_not_know === true && stuck(t.latest, t.ex_lines, t.since_ex)) && tooSoon(t.on_q, left)) return NextResponse.json({ stay: true, note: `Do NOT move on yet. You have had only ${t.on_q} seconds on this question and the exam has about ${Math.round(left / 60)} minutes left. Do not say "Next" or hint that you are leaving it. Ask one more follow-up on the weakest or a different point of THIS question (a regulation, a number, a safety precaution, a practical what-if), then call next_question again later.` });
+    }
     let sq: any = name === 'start_question' ? (await q<any>(base + `sq.ord=$2 AND sq.status='asked' AND sq.ord=(SELECT max(ord) FROM session_questions WHERE session_id=$1 AND status='asked')`, [id, Number(args.index)]))[0] : undefined;
     if (!sq) sq = (await q<any>(base + `sq.status='planned' ORDER BY sq.ord LIMIT 1`, [id]))[0];
     if (!sq) return NextResponse.json({ done: true, note: 'No more main questions. Close the exam and call end_exam.' });
-    await q(`UPDATE session_questions SET status='asked' WHERE id=$1`, [sq.id]);
+    await q(`UPDATE session_questions SET status='asked', asked_at=now() WHERE id=$1`, [sq.id]);
     // A web fact found before the exam for this very question (see search-ahead.ts).
     const [pre] = await q<any>(`SELECT result FROM search_log WHERE session_question_id=$1 AND origin='prep' AND result IS NOT NULL ORDER BY id LIMIT 1`, [sq.id]);
     const note = pre ? 'A web result for this question is in web_result (it is NOT from the study material). Use it for any point the excerpts do not cover; call web_search only for what neither covers.'

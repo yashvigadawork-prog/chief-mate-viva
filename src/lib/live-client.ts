@@ -172,6 +172,7 @@ export class LiveExam {
       const responses = [];
       for (const c of calls) {
         let out: any = {};
+        if (c.name === 'next_question') await this.flushToServer(); // the server judges "is the candidate stuck" from the saved transcript, so save it first
         try { out = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: c.name, args: c.args })).json(); } catch { out = { error: 'tool failed' }; }
         if ((c.name === 'next_question' || c.name === 'start_question') && out.ord) { this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord); }
         if (c.name === 'request_nudge' && out.granted) this.pendingKind = 'nudge';
@@ -203,10 +204,11 @@ export class LiveExam {
   private async feedNext(why: string) {
     if (this.feeding || !this.session) return; this.feeding = true; this.awaitNext = false;
     try {
-      this.flushCur();
+      this.flushCur(); await this.flushToServer();
       const out: any = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: 'next_question', args: {} })).json();
       if (this.stopped || !this.session) return;
       if (out.done) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] All main questions are done. Give one short flat closing line and call end_exam.' }] }], turnComplete: true }); return; }
+      if (out.stay) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${out.note}` }] }], turnComplete: true }); return; } // too soon to leave this question: keep drilling it
       if (!out.ord) return;
       this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord);
       const slim = { ...out, excerpts: (out.excerpts ?? []).slice(0, 4).map((e: any) => ({ source: e.source, text: String(e.text).slice(0, 700) })) };

@@ -319,3 +319,6 @@ CREATE TABLE IF NOT EXISTS ai_usage (id bigserial PRIMARY KEY, at timestamptz NO
 -- Human viva fast start: automatic swap of questions whose pack cannot be built (also created on first use by src/lib/hl-plan.ts).
 ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swap_count int NOT NULL DEFAULT 0;
 ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swapped_from jsonb NOT NULL DEFAULT '[]';
+
+-- When the question was handed to the examiner: the server keeps the examiner on a question for at least a couple of minutes (see src/lib/pacing.ts).
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS asked_at timestamptz;
