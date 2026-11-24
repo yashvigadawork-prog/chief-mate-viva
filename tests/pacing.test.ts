@@ -39,3 +39,7 @@ test('set-up plans twice the usual questions, searches ahead only for the usual 
 test('the examiner is told to ask at least 2 and up to 4 follow-ups', () => {
   assert.match(src('../src/lib/examiner.ts'), /AT LEAST 2 and up to 4 follow-up/);
 });
+test('a next_question call the model dropped (candidate made a sound) is handed over as a message instead of being lost', () => {
+  const c = src('../src/lib/live-client.ts');
+  assert.match(c, /toolCallCancellation\?\.ids/); assert.match(c, /private offer\(out: any, why: string\)/); assert.match(c, /nc\.cancelled && !nc\.offered/);
+});

@@ -30,6 +30,7 @@ const INTERRUPT_AFTER_S = 75;  // examiner cuts in after this much continuous ca
 const SPEECH_RMS = 0.015;
 const STALL_MS = 6000;
 
+type NextCall = { id: string; out: any; cancelled: boolean; offered: boolean };
 export class LiveExam {
   private session: any; private skip = 0; private state: RState = { asked: 0, total: 0, current: null };
   private micCtx!: AudioContext; private outCtx!: AudioContext; private stream!: MediaStream;
@@ -39,7 +40,7 @@ export class LiveExam {
   private startedAt = Date.now(); private micMuted = false; private speechRun = 0; private lastSpeech = 0;
   private guard = new ConnGuard(); private micAn!: AnalyserNode; private pcmNode!: AudioWorkletNode; private wake: any = null;
   private resumed = false; private paused = false; private reconnectPending = false; private hiddenTimer: any = null; private usage = { n: 0, prompt: 0, response: 0, total: 0, max: 0, last: null as any };
-   private curRaw = ''; private leakDone = false; private feeding = false; private lastRealNext = 0;
+   private curRaw = ''; private leakDone = false; private feeding = false; private lastRealNext = 0; private nextCall: NextCall | null = null;
    private awaitNext = false; private idleSince = 0; private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
 
   private iid = Math.random().toString(36).slice(2); private chan: BroadcastChannel | null = null;
@@ -166,14 +167,18 @@ export class LiveExam {
       if (sc.outputTranscription?.text) this.addText('examiner', sc.outputTranscription.text);
       if (sc.turnComplete) { this.flushCur(); this.micMuted = false; const last = this.lines[this.lines.length - 1]; this.awaitNext = !!last && last.role === 'examiner' && saidMoveOn(last.text); this.idleSince = Date.now(); }
     }
+    const cancelled: string[] = m.toolCallCancellation?.ids ?? []; // the model dropped these calls because the candidate made a sound
+    if (cancelled.length) { const n = this.nextCall; if (n && cancelled.includes(n.id)) { n.cancelled = true; if (!n.offered && n.out) { n.offered = true; this.offer(n.out, 'Your next_question call was cut off by an interruption, but it did run.'); } } }
     const calls = m.toolCall?.functionCalls;
     if (calls?.length) {
       this.awaitNext = false; this.flushCur(); if (calls.some((c: any) => c.name === 'next_question' || c.name === 'start_question')) this.lastRealNext = Date.now();
       const responses = [];
       for (const c of calls) {
         let out: any = {};
+        const nc: NextCall | null = c.name === 'next_question' ? (this.nextCall = { id: c.id, out: null, cancelled: false, offered: false }) : null; // registered first: a cancellation can arrive while the server works
         if (c.name === 'next_question') await this.flushToServer(); // the server judges "is the candidate stuck" from the saved transcript, so save it first
         try { out = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: c.name, args: c.args })).json(); } catch { out = { error: 'tool failed' }; }
+        if (nc) { nc.out = out; if (nc.cancelled && !nc.offered) { nc.offered = true; this.offer(out, 'Your next_question call was cut off by an interruption, but it did run.'); continue; } } // cancelled while the server was working
         if ((c.name === 'next_question' || c.name === 'start_question') && out.ord) { this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord); }
         if (c.name === 'request_nudge' && out.granted) this.pendingKind = 'nudge';
         if (c.name === 'end_exam') setTimeout(() => this.finish(this.timeUp ? 'time' : 'finished'), 6000); // let the closing line play
@@ -206,15 +211,19 @@ export class LiveExam {
     try {
       this.flushCur(); await this.flushToServer();
       const out: any = await (await post(`/api/sessions/${this.sessionId}/tool`, { name: 'next_question', args: {} })).json();
-      if (this.stopped || !this.session) return;
-      if (out.done) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] All main questions are done. Give one short flat closing line and call end_exam.' }] }], turnComplete: true }); return; }
-      if (out.stay) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${out.note}` }] }], turnComplete: true }); return; } // too soon to leave this question: keep drilling it
-      if (!out.ord) return;
-      this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord);
-      const slim = { ...out, excerpts: (out.excerpts ?? []).slice(0, 4).map((e: any) => ({ source: e.source, text: String(e.text).slice(0, 700) })) };
-      this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${why} Result of next_question: ${JSON.stringify(slim)}\nAsk THIS question now in your own words (say a flat "Next." first only if you have not just said it). Do not ask any other main question. Always make real function calls; never write a command as text.` }] }], turnComplete: true });
+      this.offer(out, why);
     } catch { /* the stall watchdog or the next turn tries again */ }
     finally { this.feeding = false; }
+  }
+  // Hand the examiner the result of a next_question call as a message (used when it never saw the real tool response).
+  private offer(out: any, why: string) {
+    if (this.stopped || !this.session) return;
+    if (out.done) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] All main questions are done. Give one short flat closing line and call end_exam.' }] }], turnComplete: true }); return; }
+    if (out.stay) { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${out.note}` }] }], turnComplete: true }); return; } // too soon to leave this question: keep drilling it
+    if (!out.ord) return;
+    this.ord = out.ord; this.pendingKind = 'main'; this.h.onTopic(out.topic, out.ord);
+    const slim = { ...out, excerpts: (out.excerpts ?? []).slice(0, 4).map((e: any) => ({ source: e.source, text: String(e.text).slice(0, 700) })) };
+    this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: `[[SYSTEM]] ${why} Result of next_question: ${JSON.stringify(slim)}\nAsk THIS question now in your own words (say a flat "Next." first only if you have not just said it). Do not ask any other main question. Always make real function calls; never write a command as text.` }] }], turnComplete: true });
   }
   private flushCur() { if (this.cur?.text.trim()) { this.lines.push(this.cur); this.unsent.push(this.cur); } this.cur = null; this.emit(); }
   private emit() { this.h.onLines(this.cur ? [...this.lines, this.cur] : [...this.lines]); }
