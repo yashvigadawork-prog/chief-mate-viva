@@ -2,16 +2,12 @@ import { q, tx } from './db';
 import { retrieve } from './material';
 import { generate, AiWait, type Task } from './ai';
 import { pool } from './pool';
-import { citedIds, groupPrompt, singlePrompt, type Block } from './marking-prompt';
+import { citedIds, groupPrompt, guideOf, quoteOk, singlePrompt, type Block } from './marking-prompt';
 import { applyScore, decay, fresh, techMean, type Mastery, type MasteryCfg } from './mastery';
 
 type Cat = { key: string; tier: number; name: string; descriptor: string };
 type Band = { score: number; label: string; description: string };
 type Turn = { role: 'examiner' | 'candidate'; text: string; session_question_id: number | null; ts: string };
-
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-// An evidence quote only counts if it really appears in what the candidate said.
-const quoteOk = (quote: string, answer: string) => { const n = norm(quote); return n.length >= 8 && norm(answer).includes(n); };
 
 function parseJson(text: string): any | null {
   const m = text.match(/\{[\s\S]*\}/); if (!m) return null;
@@ -32,6 +28,7 @@ const rubricText = (cats: Cat[], bands: Band[], anchors: any[]) =>
 const RULES = `Rules:
 - Judge ONLY against the study-material excerpts given (cite their ids) and, where present, the WEB RESULTS the examiner fetched during the exam (say so if you rely on them). If neither covers a point, you cannot judge it. Never use your own unverified memory as the basis for a technical judgement, and never invent a regulation or number.
 - Every score needs 1-3 evidence quotes copied EXACTLY (word for word) from the CANDIDATE's answer. Do not paraphrase quotes. Do not reward confident delivery on its own. A safety-critical error must lower the relevant category.
+- The model answer, essential points and references are for the candidate's later review only. Build them from the same excerpts and web results, never from memory; do not copy the candidate's words. Mark each essential point "shown" true only if the candidate actually made it.
 - If you cannot assess the technical content reliably, set basis to "insufficient" and say exactly what is missing. Do not guess.`;
 
 // Everything the model needs to judge one question. Also adds study-material excerpts found from what was actually said, so follow-ups are judged against the right pages.
@@ -62,7 +59,7 @@ function validate(j: any, p: Prep, t1: Cat[]) {
   if (basis === 'web' && !p.webHappened) basis = 'insufficient';
   // Say the real reason: the marker's own citation could not be checked (not "the material did not cover this").
   const missing = basis === 'insufficient' && claimed !== 'insufficient' && !j.missing ? 'The marker did not name any of the study-material excerpts it was given, so its mark could not be checked.' : j.missing;
-  const out: any = { material: p.sq.material, basis, missing, gaps: j.gaps ?? [], safety: j.safety_errors ?? [], scores: {}, bad: 0 };
+  const out: any = { material: p.sq.material, basis, missing, gaps: j.gaps ?? [], safety: j.safety_errors ?? [], scores: {}, bad: 0, guide: guideOf(j, p.answer) };
   for (const c of t1) {
     const s = j.scores[c.key]; if (!s) { out.bad++; continue; }
     const ev = (s.evidence ?? []).filter((e: string) => quoteOk(e, p.answer));
@@ -205,8 +202,8 @@ export async function scoreSession(id: string): Promise<ScoreState> {
         if (after.status !== before.status) { change = { from: before.status, to: after.status }; steps.push([`INSERT INTO topic_events(topic_code,session_id,session_question_id,event,old_status,new_status,streak_after) VALUES ($1,$2,$3,'status_change',$4,$5,$6)`, [code, id, sq.id, before.status, after.status, after.streak]]); }
         save(code, after);
       }
-      steps.push([`UPDATE session_questions SET tech_mean=$2, qualifies=$3, basis=$4, gaps=$5, safety_errors=$6, mastery_change=$7, material=$8 WHERE id=$1`,
-        [sq.id, mean, qual, basis, JSON.stringify(r?.gaps ?? []), JSON.stringify(r?.safety ?? []), change ? JSON.stringify(change) : null, JSON.stringify(sq.material)]]);
+      steps.push([`UPDATE session_questions SET tech_mean=$2, qualifies=$3, basis=$4, gaps=$5, safety_errors=$6, mastery_change=$7, material=$8, guide=$9 WHERE id=$1`,
+        [sq.id, mean, qual, basis, JSON.stringify(r?.gaps ?? []), JSON.stringify(r?.safety ?? []), change ? JSON.stringify(change) : null, JSON.stringify(sq.material), r?.guide ? JSON.stringify(r.guide) : null]]);
       summaryRows.push({ code, mean, change, gaps: r?.gaps ?? [], safety: r?.safety ?? [], basis });
     });
     // decay for Strong topics not asked in `decaySessions` sessions

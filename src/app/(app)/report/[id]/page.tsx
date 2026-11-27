@@ -87,6 +87,13 @@ export default async function Report({ params }: { params: Promise<{ id: string 
                       {sc?.evidence?.length > 0 && <ul className="mt-1 space-y-1 border-l-2 border-brass/50 pl-2 text-[11px] italic text-muted-foreground">{sc.evidence.map((e: string, k: number) => <li key={k}>“{e}”</li>)}</ul>}</div>); })}
                 </div>
                 {(sq.gaps?.length > 0 || sq.safety_errors?.length > 0) && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{[...sq.gaps, ...sq.safety_errors.map((x: string) => `Safety: ${x}`)].map((g: string, i: number) => <li key={i}>{g}</li>)}</ul>}
+                {sq.guide && <details className="mt-4 rounded-lg border">
+                  <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-navy">Model answer</summary>
+                  <div className="space-y-2 border-t p-3 text-sm"><p><b>Model answer:</b> {sq.guide.model_answer}</p>
+                    {sq.guide.essential_points.length > 0 && <ul className="ml-4 list-disc space-y-1">{sq.guide.essential_points.map((p: any, i: number) => <li key={i}>{p.shown ? '✓ shown' : '✗ not shown'}: {p.text}{p.evidence && <span className="block text-xs italic text-muted-foreground">you said: “{p.evidence}”</span>}</li>)}</ul>}
+                    {sq.guide.references.length > 0 && <p><b>References:</b> {sq.guide.references.join(' · ')}</p>}
+                    <p className="text-xs text-muted-foreground">Written from your study material{web ? ' and the web results the examiner fetched' : ''}, only for review. The examiner never saw it.</p></div>
+                </details>}
                 <details className="mt-4 rounded-lg border" open>
                   <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-navy">Full question and answer sequence</summary>
                   <div className="space-y-2 border-t p-3 text-sm">

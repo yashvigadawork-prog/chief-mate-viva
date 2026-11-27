@@ -322,3 +322,5 @@ ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swapped_from jsonb NOT NU
 
 -- When the question was handed to the examiner: the server keeps the examiner on a question for at least a couple of minutes (see src/lib/pacing.ts).
 ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS asked_at timestamptz;
+
+ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS guide jsonb; -- review-only model answer: {model_answer, essential_points[{text,shown}], references[]}
