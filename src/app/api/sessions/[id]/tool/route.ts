@@ -3,6 +3,7 @@ import { q } from '@/lib/db';
 import { retrieve } from '@/lib/material';
 import { webSearch } from '@/lib/websearch';
 import { pickStored, MAX_AGE_DAYS } from '@/lib/search-store';
+import { pickRude } from '@/lib/rude';
 import { tooSoon, stuck } from '@/lib/pacing';
 
 export const maxDuration = 30;
@@ -82,7 +83,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (name === 'tone_check') {
     const cfg = (await q<any>(`SELECT value FROM app_config WHERE key='tone'`))[0]?.value ?? { rudeChance: 0.5 };
     const rude = Math.random() < cfg.rudeChance;
-    return NextResponse.json({ rude, note: rude ? 'Be openly rude and cutting in this reply (about the answer only). No swearing, no personal remarks, no hints.' : 'Stay strict and flat this time. Do not be warm.' });
+    if (!rude) return NextResponse.json({ rude, note: 'Stay strict and flat this time. Do not be warm.' });
+    const recent = (await q<any>(`SELECT rude_used FROM sessions WHERE id<>$1 AND mode<>'human' ORDER BY started_at DESC LIMIT 2`, [id])).flatMap(r => r.rude_used ?? []);
+    const line = pickRude(args.answer_type, s.rude_used ?? [], recent);
+    await q(`UPDATE sessions SET rude_used = rude_used || to_jsonb($2::text) WHERE id=$1`, [id, line]);
+    return NextResponse.json({ rude, line, note: `Be openly rude and cutting in this reply, about the answer only. No swearing, no personal remarks, no hints. Open your reply with exactly this line, word for word: "${line}" Then move on, or add at most one short sentence of your own.` });
   }
   if (name === 'request_nudge') {
     const r = await q(`UPDATE sessions SET nudge_used = nudge_used + 1 WHERE id=$1 AND nudge_used < nudge_limit RETURNING nudge_used`, [id]);

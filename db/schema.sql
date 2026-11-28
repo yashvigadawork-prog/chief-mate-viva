@@ -324,3 +324,5 @@ ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS swapped_from jsonb NOT NU
 ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS asked_at timestamptz;
 
 ALTER TABLE session_questions ADD COLUMN IF NOT EXISTS guide jsonb; -- review-only model answer: {model_answer, essential_points[{text,shown}], references[]}
+
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS rude_used jsonb NOT NULL DEFAULT '[]'; -- rude lines the examiner was handed, so none repeats in an exam or in the next ones
