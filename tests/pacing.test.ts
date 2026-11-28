@@ -43,3 +43,10 @@ test('a next_question call the model dropped (candidate made a sound) is handed 
   const c = src('../src/lib/live-client.ts');
   assert.match(c, /toolCallCancellation\?\.ids/); assert.match(c, /private offer\(out: any, why: string\)/); assert.match(c, /nc\.cancelled && !nc\.offered/);
 });
+
+test('dead air: if the candidate finished speaking and the examiner stays silent, nudge it, then reconnect from the saved transcript', () => {
+  const s = readFileSync(new URL('../src/lib/live-client.ts', import.meta.url), 'utf8');
+  assert.match(s, /DEAD_AIR_MS = 15_000/); assert.match(s, /this\.lastSpeech > this\.lastExaminer/);
+  assert.match(s, /deadStage === 0 && quiet > DEAD_AIR_MS/); assert.match(s, /deadStage === 1 && quiet > 2 \* DEAD_AIR_MS/);
+  assert.match(s, /!this\.toolBusy/); // a function call still being answered is not silence
+});

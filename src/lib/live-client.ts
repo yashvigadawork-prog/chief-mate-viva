@@ -29,6 +29,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', header
 const INTERRUPT_AFTER_S = 75;  // examiner cuts in after this much continuous candidate speech
 const SPEECH_RMS = 0.015;
 const STALL_MS = 6000;
+const DEAD_AIR_MS = 15_000; // the candidate finished speaking and the examiner has done nothing for this long: nudge it, then (another round) rebuild the connection
 
 type NextCall = { id: string; out: any; cancelled: boolean; offered: boolean };
 export class LiveExam {
@@ -42,6 +43,7 @@ export class LiveExam {
   private resumed = false; private paused = false; private reconnectPending = false; private hiddenTimer: any = null; private usage = { n: 0, prompt: 0, response: 0, total: 0, max: 0, last: null as any };
    private curRaw = ''; private leakDone = false; private feeding = false; private lastRealNext = 0; private nextCall: NextCall | null = null;
    private awaitNext = false; private idleSince = 0; private interrupts = new Map<number, number>(); private timers: any[] = []; private warned5 = false; private timeUp = false;
+   private lastExaminer = 0; private deadStage = 0; private deadFor = 0; private toolBusy = false;
 
   private iid = Math.random().toString(36).slice(2); private chan: BroadcastChannel | null = null;
 
@@ -162,16 +164,16 @@ export class LiveExam {
     const sc = m.serverContent;
     if (sc) {
       if (sc.interrupted) this.stopPlayback();
-      for (const p of sc.modelTurn?.parts ?? []) if (p.inlineData?.data) this.play(unb64(p.inlineData.data));
+      for (const p of sc.modelTurn?.parts ?? []) if (p.inlineData?.data) { this.lastExaminer = Date.now(); this.play(unb64(p.inlineData.data)); }
       if (sc.inputTranscription?.text) this.addText('candidate', sc.inputTranscription.text);
-      if (sc.outputTranscription?.text) this.addText('examiner', sc.outputTranscription.text);
+      if (sc.outputTranscription?.text) { this.lastExaminer = Date.now(); this.addText('examiner', sc.outputTranscription.text); }
       if (sc.turnComplete) { this.flushCur(); this.micMuted = false; const last = this.lines[this.lines.length - 1]; this.awaitNext = !!last && last.role === 'examiner' && saidMoveOn(last.text); this.idleSince = Date.now(); }
     }
     const cancelled: string[] = m.toolCallCancellation?.ids ?? []; // the model dropped these calls because the candidate made a sound
     if (cancelled.length) { const n = this.nextCall; if (n && cancelled.includes(n.id)) { n.cancelled = true; if (!n.offered && n.out) { n.offered = true; this.offer(n.out, 'Your next_question call was cut off by an interruption, but it did run.'); } } }
     const calls = m.toolCall?.functionCalls;
     if (calls?.length) {
-      this.awaitNext = false; this.flushCur(); if (calls.some((c: any) => c.name === 'next_question' || c.name === 'start_question')) this.lastRealNext = Date.now();
+      this.awaitNext = false; this.toolBusy = true; this.lastExaminer = Date.now(); this.flushCur(); if (calls.some((c: any) => c.name === 'next_question' || c.name === 'start_question')) this.lastRealNext = Date.now();
       const responses = [];
       for (const c of calls) {
         let out: any = {};
@@ -185,6 +187,7 @@ export class LiveExam {
         responses.push({ id: c.id, name: c.name, response: { output: out } });
       }
       try { this.session?.sendToolResponse({ functionResponses: responses }); } catch {}
+      this.toolBusy = false; this.lastExaminer = Date.now();
     }
   }
 
@@ -271,6 +274,13 @@ export class LiveExam {
       this.awaitNext = false; const last = this.lines[this.lines.length - 1];
       if (last && bareMoveOn(last.text)) void this.feedNext('You said "Next." but did not ask the next question.'); // just "Next.": fetch it for the examiner instead of hoping it calls the function
       else try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] You told the candidate to move on but have not asked the next question. Call next_question now and ask the new question. Do not wait for the candidate.' }] }], turnComplete: true }); } catch {}
+    }
+    // Dead air: the candidate stopped speaking and the examiner never replied (a stalled voice connection). Nudge once, then rebuild the connection from the saved transcript.
+    if (this.lastSpeech > this.lastExaminer && !this.examinerSpeaking() && !this.toolBusy && !this.feeding && this.session && !this.timeUp && !this.stopped) {
+      if (this.deadFor !== this.lastSpeech) { this.deadFor = this.lastSpeech; this.deadStage = 0; } // the candidate spoke again: start counting afresh
+      const quiet = now - this.lastSpeech;
+      if (this.deadStage === 0 && quiet > DEAD_AIR_MS) { this.deadStage = 1; try { this.session.sendClientContent({ turns: [{ role: 'user', parts: [{ text: '[[SYSTEM]] The candidate has finished speaking and is waiting. Reply now: judge what was said and ask your next question.' }] }], turnComplete: true }); } catch {} }
+      else if (this.deadStage === 1 && quiet > 2 * DEAD_AIR_MS) { this.deadStage = 2; this.flushCur(); void this.flushToServer(); this.h.onStatus('Reconnecting…'); try { this.session.close(); } catch {} } // onclose rebuilds it from the server
     }
     if (this.timeUp && el >= this.durationMin + 1.5) this.finish('time');
   }
