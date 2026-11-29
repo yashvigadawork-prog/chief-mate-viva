@@ -23,3 +23,10 @@ test('tone_check hands over one saved line when rude, and the examiner is told t
   const r = readFileSync(new URL('../src/app/api/sessions/[id]/tool/route.ts', import.meta.url), 'utf8'); assert.match(r, /pickRude\(args\.answer_type, s\.rude_used/);
   assert.match(r, /rude_used = rude_used/); assert.match(readFileSync(new URL('../src/lib/examiner.ts', import.meta.url), 'utf8'), /answer_type/);
 });
+
+test('the prompt tells the examiner to call tone_check first, open with its line, and gives a fallback; every call is logged', () => {
+  const e = readFileSync(new URL('../src/lib/examiner.ts', import.meta.url), 'utf8');
+  assert.match(e, /call tone_check first/); assert.match(e, /If tone_check gave you no line/);
+  const r = readFileSync(new URL('../src/app/api/sessions/[id]/tool/route.ts', import.meta.url), 'utf8');
+  assert.match(r, /tone_log = tone_log/); assert.match(r, /await log\(null\)/); assert.match(r, /await log\(line\)/);
+});

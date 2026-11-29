@@ -83,10 +83,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (name === 'tone_check') {
     const cfg = (await q<any>(`SELECT value FROM app_config WHERE key='tone'`))[0]?.value ?? { rudeChance: 0.5 };
     const rude = Math.random() < cfg.rudeChance;
-    if (!rude) return NextResponse.json({ rude, note: 'Stay strict and flat this time. Do not be warm.' });
+    const log = (line: string | null) => q(`UPDATE sessions SET tone_log = tone_log || $2::jsonb WHERE id=$1`, [id, JSON.stringify([{ at: new Date().toISOString(), type: args.answer_type ?? null, rude, line }])]);
+    if (!rude) { await log(null); return NextResponse.json({ rude, note: 'Stay strict and flat this time. Do not be warm.' }); }
     const recent = (await q<any>(`SELECT rude_used FROM sessions WHERE id<>$1 AND mode<>'human' ORDER BY started_at DESC LIMIT 2`, [id])).flatMap(r => r.rude_used ?? []);
     const line = pickRude(args.answer_type, s.rude_used ?? [], recent);
     await q(`UPDATE sessions SET rude_used = rude_used || to_jsonb($2::text) WHERE id=$1`, [id, line]);
+    await log(line);
     return NextResponse.json({ rude, line, note: `Be openly rude and cutting in this reply, about the answer only. No swearing, no personal remarks, no hints. Open your reply with exactly this line, word for word: "${line}" Then move on, or add at most one short sentence of your own.` });
   }
   if (name === 'request_nudge') {
