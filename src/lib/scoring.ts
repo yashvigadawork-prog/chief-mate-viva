@@ -29,6 +29,7 @@ const RULES = `Rules:
 - Judge ONLY against the study-material excerpts given (cite their ids) and, where present, the WEB RESULTS the examiner fetched during the exam (say so if you rely on them). If neither covers a point, you cannot judge it. Never use your own unverified memory as the basis for a technical judgement, and never invent a regulation or number.
 - Every score needs 1-3 evidence quotes copied EXACTLY (word for word) from the CANDIDATE's answer. Do not paraphrase quotes. Do not reward confident delivery on its own. A safety-critical error must lower the relevant category.
 - The model answer, essential points and references are for the candidate's later review only. Build them from the same excerpts and web results, never from memory; do not copy the candidate's words. Mark each essential point "shown" true only if the candidate actually made it.
+- Set "asked_planned" to false ONLY if no EXAMINER line asks the MAIN QUESTION in any wording (the examiner asked about something else instead). Rewording it, or follow-ups that branch away after asking it, still count as true.
 - If you cannot assess the technical content reliably, set basis to "insufficient" and say exactly what is missing. Do not guess.`;
 
 // Everything the model needs to judge one question. Also adds study-material excerpts found from what was actually said, so follow-ups are judged against the right pages.
@@ -37,8 +38,8 @@ async function prep(sq: any, turns: Turn[], searches: any[]) {
   if (!answer.trim()) return null;
   const convo = turns.map(t => `${t.role === 'examiner' ? 'EXAMINER' : 'CANDIDATE'}: ${t.text}`).join('\n');
   const seen = new Set((sq.material as any[]).map(e => e.id));
-  for (const text of [turns.filter(t => t.role === 'examiner').map(t => t.text).join(' '), answer]) {
-    for (const e of (await retrieve(text, 3, 24)).excerpts) if (!seen.has(e.id) && seen.size < 9) { seen.add(e.id); (sq.material as any[]).push(e); }
+  for (const text of [sq.text as string, turns.filter(t => t.role === 'examiner').map(t => t.text).join(' '), answer]) {
+    for (const e of (await retrieve(text, 3, 24)).excerpts) if (!seen.has(e.id) && seen.size < 12) { seen.add(e.id); (sq.material as any[]).push(e); }
   }
   const found = searches.filter(s => s.result);
   const block: Block = { id: `q${sq.id}`, topic: `${sq.topic_code} ${sq.topic_title}`, question: sq.text, quality: sq.material_quality,
@@ -51,6 +52,8 @@ type Prep = NonNullable<Awaited<ReturnType<typeof prep>>>;
 // Checks one question's reply from the model. Returns the result to save (out.bad > 0 means something was invalid), or null if there was nothing usable.
 function validate(j: any, p: Prep, t1: Cat[]) {
   if (!j?.scores) return null;
+  // The examiner swapped in its own question: these answers say nothing about the planned topic, so no score, no model answer, no mastery change.
+  if (j.asked_planned === false) return { material: p.sq.material, basis: 'insufficient', missing: 'The examiner never asked this planned question and asked about something else instead, so your answers below were not marked against it.', gaps: [], safety: [], scores: {} as any, bad: 0, guide: null };
   const ids = new Set((p.sq.material as any[]).map(e => e.id));
   let basis = j.basis as string;
   const sup = citedIds(j.supporting_excerpt_ids, ids);
