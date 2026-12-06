@@ -14,7 +14,6 @@ test('daily target: 6 normally, carries a shortfall over, capped at 12, and a da
 test('the daily job is protected by the secret key, open to the schedule only, and stops on its own limits', () => {
   const route = readFileSync(new URL('../src/app/api/cron/daily-guides/route.ts', import.meta.url), 'utf8');
   assert.match(route, /CRON_SECRET/); assert.match(route, /Bearer/); assert.match(route, /status: 401/);
-  assert.match(readFileSync(new URL('../src/proxy.ts', import.meta.url), 'utf8'), /\/api\/cron\/daily-guides/);
   const job = readFileSync(new URL('../src/lib/daily-guides.ts', import.meta.url), 'utf8');
   assert.match(job, /AiWait/); assert.match(job, /budgetMs/); assert.match(job, /FAIL_MEMORY_DAYS/); // Google busy stops the run; time and attempts are bounded; failed questions are not retried
 });

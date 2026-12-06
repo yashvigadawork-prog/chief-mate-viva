@@ -5,6 +5,6 @@ import { CandidateView } from '@/components/candidate-view';
 export const dynamic = 'force-dynamic';
 // The candidate screen is only for the account owner and only ever receives candidate-safe data.
 export default async function Candidate({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; if (!(await isOwner())) redirect('/login');
+  const { id } = await params; if (!(await isOwner())) redirect('/');
   return <CandidateView id={id} />;
 }

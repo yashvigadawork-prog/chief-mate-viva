@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { COOKIE, expectedToken } from './auth';
 import { q } from './db';
 
 export const GUEST_COOKIE = 'hl_guest';
@@ -10,9 +9,8 @@ export type Role = 'owner' | 'guest';
 
 // owner = the account holder (also the candidate). guest = an invited examiner, valid for ONE session only.
 export async function roleFor(sessionId: string): Promise<Role | null> {
-  const c = await cookies();
-  if (c.get(COOKIE)?.value === (await expectedToken())) return 'owner';
-  const g = c.get(GUEST_COOKIE)?.value; if (!g) return null;
+  // No login any more: whoever holds no invitation cookie is the owner.
+  const g = (await cookies()).get(GUEST_COOKIE)?.value; if (!g) return 'owner';
   const [sid, secret] = g.split('.');
   if (sid !== sessionId || !secret) return null;
   const r = await q(`SELECT 1 FROM hl_invites WHERE session_id=$1 AND status='claimed' AND claimed_hash=$2 AND claimed_at > now() - interval '48 hours'`, [sessionId, sha(secret)]);
@@ -30,4 +28,4 @@ export const newInvite = () => ({ token: randomBytes(24).toString('base64url'), 
 export const pinHash = (pin: string, tokenHash: string) => sha(`${pin}:${tokenHash}`);
 export const safeEq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export async function isOwner() { return (await cookies()).get(COOKIE)?.value === (await expectedToken()); }
+export async function isOwner() { return !(await cookies()).get(GUEST_COOKIE)?.value; }

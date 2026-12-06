@@ -5,7 +5,7 @@ import { ExaminerConsole } from '@/components/examiner-console';
 
 export const dynamic = 'force-dynamic';
 export default async function Examiner({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const role = await roleFor(id); if (!role) redirect('/login');
+  const { id } = await params; const role = await roleFor(id); if (!role) redirect('/');
   const [h] = await q<any>(`SELECT phase FROM hl_sessions WHERE session_id=$1`, [id]); if (!h) redirect('/human');
   if (h.phase === 'prepare') redirect(`/human/${id}/prepare`);
   if (h.phase === 'review') redirect(`/human/${id}/review`);

@@ -12,7 +12,7 @@ const when = (d: string) => new Date(d).toLocaleString('en-IN', { dateStyle: 'me
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 export default async function HumanReport({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const role = await roleFor(id); if (!role) redirect('/login');
+  const { id } = await params; const role = await roleFor(id); if (!role) redirect('/');
   const [h] = await q<any>(`SELECT h.*, s.status, s.started_at, s.ended_at, s.completed_seq, s.summary, s.overall_comment, s.duration_min FROM hl_sessions h JOIN sessions s ON s.id=h.session_id WHERE h.session_id=$1`, [id]);
   if (!h) redirect('/human'); if (h.phase !== 'done') redirect(`/human/${id}`);
   const cats = await q<any>(`SELECT key,tier,name FROM rubric_categories WHERE active ORDER BY tier,sort`); const t1 = cats.filter(c => c.tier === 1), t2 = cats.filter(c => c.tier === 2);
